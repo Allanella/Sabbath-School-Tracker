@@ -90,7 +90,7 @@ const authController = {
       const { data: user, error } = await supabase
         .from('users')
         .select('*')
-        .eq('email', email)
+        .ilike('email', email.trim())
         .eq('is_active', true)
         .single();
 

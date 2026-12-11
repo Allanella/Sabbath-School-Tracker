@@ -52,7 +52,7 @@ export const AuthProvider = ({ children }) => {
     loading,
     isAuthenticated: !!user,
     isAdmin: user?.role === 'admin',
-    isSecretary: user?.role === 'secretary',
+    isSecretary: user?.role === 'ss_secretary',
     isViewer: user?.role === 'viewer'
   };
 

@@ -44,7 +44,7 @@ const validationRules = {
   ],
 
   login: [
-    body('email').isEmail().normalizeEmail().withMessage('Valid email address required'),
+    body('email').isEmail().normalizeEmail({ gmail_remove_dots: false }).withMessage('Valid email address required'),
     body('password')
       .notEmpty()
       .withMessage('Password is required')

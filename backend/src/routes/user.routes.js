@@ -41,6 +41,62 @@ router.get('/secretaries', async (req, res, next) => {
   }
 });
 
+// Create user (admin only)
+router.post('/', checkRole('admin'), async (req, res, next) => {
+  try {
+    const { email, password, full_name, role } = req.body;
+
+    if (!email || !password || !full_name) {
+      return res.status(400).json({
+        success: false,
+        message: 'Email, password, and full name are required',
+      });
+    }
+
+    const validRoles = ['admin', 'ss_secretary', 'viewer'];
+    const userRole = role || 'viewer';
+    if (!validRoles.includes(userRole)) {
+      return res.status(400).json({
+        success: false,
+        message: `Invalid role. Must be one of: ${validRoles.join(', ')}`,
+      });
+    }
+
+    const normalizedEmail = email.trim().toLowerCase();
+
+    const { data: existingUser } = await supabase
+      .from('users')
+      .select('id')
+      .ilike('email', normalizedEmail)
+      .single();
+
+    if (existingUser) {
+      return res.status(409).json({
+        success: false,
+        message: 'User with this email already exists',
+      });
+    }
+
+    const password_hash = await hashPassword(password);
+
+    const { data, error } = await supabase
+      .from('users')
+      .insert([{ email: normalizedEmail, password_hash, full_name: full_name.trim(), role: userRole, is_active: true }])
+      .select('id, email, full_name, role, is_active, created_at')
+      .single();
+
+    if (error) throw error;
+
+    res.status(201).json({
+      success: true,
+      message: 'User created successfully',
+      data,
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
 // Update user (admin only)
 router.put('/:id', checkRole('admin'), async (req, res, next) => {
   try {
