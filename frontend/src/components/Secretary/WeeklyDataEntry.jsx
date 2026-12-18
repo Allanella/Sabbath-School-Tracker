@@ -348,19 +348,42 @@ const WeeklyDataEntry = () => {
         return;
       }
     }
+    const name = newMemberName.trim();
+    const isEdit = !!editingMember;
+    const editingId = editingMember?.id;
+    const tempId = `temp-${Date.now()}`;
+
+    // Close modal immediately for snappier feel
+    setNewMemberName('');
+    setEditingMember(null);
+    setShowMemberModal(false);
+
+    if (isEdit) {
+      setMembers((prev) => prev.map((m) => (m.id === editingId ? { ...m, member_name: name } : m)));
+    } else {
+      setMembers((prev) => [...prev, { id: tempId, member_name: name, class_id: selectedClass, is_active: true }]);
+    }
+
     try {
-      if (editingMember) {
-        await classMemberService.update(editingMember.id, { member_name: newMemberName });
+      if (isEdit) {
+        await classMemberService.update(editingId, { member_name: name });
         showToast('✅ Member updated successfully!');
       } else {
-        await classMemberService.create({ class_id: selectedClass, member_name: newMemberName.trim() });
+        const created = await classMemberService.create({ class_id: selectedClass, member_name: name });
+        const saved = created?.data || created;
+        if (saved?.id) {
+          setMembers((prev) => prev.map((m) => (m.id === tempId ? { ...saved, is_active: true } : m)));
+        } else {
+          loadMembers();
+        }
         showToast('✅ Member added successfully!');
       }
-      setNewMemberName('');
-      setEditingMember(null);
-      setShowMemberModal(false);
-      loadMembers();
     } catch (error) {
+      if (isEdit) {
+        loadMembers();
+      } else {
+        setMembers((prev) => prev.filter((m) => m.id !== tempId));
+      }
       setMessage({ type: 'error', text: error.response?.data?.message || 'Failed to save member' });
     }
   };

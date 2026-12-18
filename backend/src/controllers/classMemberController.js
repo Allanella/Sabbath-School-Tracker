@@ -49,7 +49,7 @@ const classMemberController = {
         });
       }
 
-      // Get the quarter of the target class (quarter_id is on classes, not class_members)
+      // One class lookup, then one name lookup for the whole quarter (was 3–4 sequential queries)
       const { data: targetClass, error: classError } = await supabase
         .from('classes')
         .select('id, class_name, quarter_id')
@@ -63,49 +63,7 @@ const classMemberController = {
         });
       }
 
-      // If the same name was soft-deleted in THIS class, restore instead of inserting again
-      const { data: inactiveInClass } = await supabase
-        .from('class_members')
-        .select('id, member_name, is_active')
-        .eq('class_id', class_id)
-        .ilike('member_name', member_name)
-        .eq('is_active', false)
-        .limit(1);
-
-      if (inactiveInClass && inactiveInClass.length > 0) {
-        const { data: restored, error: restoreError } = await supabase
-          .from('class_members')
-          .update({ is_active: true, member_name })
-          .eq('id', inactiveInClass[0].id)
-          .select()
-          .single();
-
-        if (restoreError) throw restoreError;
-
-        return res.status(200).json({
-          success: true,
-          message: 'Member restored to class',
-          data: restored,
-        });
-      }
-
-      // Block duplicate active member in the same class
-      const { data: sameClassActive } = await supabase
-        .from('class_members')
-        .select('id')
-        .eq('class_id', class_id)
-        .ilike('member_name', member_name)
-        .or('is_active.eq.true,is_active.is.null')
-        .limit(1);
-
-      if (sameClassActive && sameClassActive.length > 0) {
-        return res.status(400).json({
-          success: false,
-          message: `"${member_name}" is already in this class`,
-        });
-      }
-
-      // Block duplicate active member in ANY class of the same quarter
+      let matches = [];
       if (targetClass.quarter_id) {
         const { data: existingMembers, error: checkError } = await supabase
           .from('class_members')
@@ -121,27 +79,61 @@ const classMemberController = {
             )
           `)
           .ilike('member_name', member_name)
-          .eq('class.quarter_id', targetClass.quarter_id)
-          .or('is_active.eq.true,is_active.is.null');
+          .eq('class.quarter_id', targetClass.quarter_id);
 
         if (checkError) {
           console.error('Error checking existing member:', checkError);
+        } else {
+          matches = existingMembers || [];
         }
+      } else {
+        const { data: sameClassRows } = await supabase
+          .from('class_members')
+          .select('id, class_id, member_name, is_active')
+          .eq('class_id', class_id)
+          .ilike('member_name', member_name);
+        matches = sameClassRows || [];
+      }
 
-        const existing = existingMembers && existingMembers.length > 0 ? existingMembers[0] : null;
+      const inactiveInClass = matches.find(
+        (m) => m.class_id === class_id && m.is_active === false
+      );
+      if (inactiveInClass) {
+        const { data: restored, error: restoreError } = await supabase
+          .from('class_members')
+          .update({ is_active: true, member_name })
+          .eq('id', inactiveInClass.id)
+          .select()
+          .single();
 
-        if (existing) {
-          const className = existing.class?.class_name || 'another class';
-          const teacherName = existing.class?.teacher_name || '';
-          const errorMsg = teacherName
-            ? `"${member_name}" is already a member of ${className} (Teacher: ${teacherName}) this quarter`
-            : `"${member_name}" is already a member of ${className} this quarter`;
+        if (restoreError) throw restoreError;
 
+        return res.status(200).json({
+          success: true,
+          message: 'Member restored to class',
+          data: restored,
+        });
+      }
+
+      const activeMatch = matches.find((m) => m.is_active !== false);
+      if (activeMatch) {
+        if (activeMatch.class_id === class_id) {
           return res.status(400).json({
             success: false,
-            message: errorMsg,
+            message: `"${member_name}" is already in this class`,
           });
         }
+
+        const className = activeMatch.class?.class_name || 'another class';
+        const teacherName = activeMatch.class?.teacher_name || '';
+        const errorMsg = teacherName
+          ? `"${member_name}" is already a member of ${className} (Teacher: ${teacherName}) this quarter`
+          : `"${member_name}" is already a member of ${className} this quarter`;
+
+        return res.status(400).json({
+          success: false,
+          message: errorMsg,
+        });
       }
 
       // Insert without quarter_id — that column does not exist on class_members
@@ -158,14 +150,6 @@ const classMemberController = {
           return res.status(400).json({
             success: false,
             message: `"${member_name}" already exists in this class`,
-          });
-        }
-
-        // Surface schema-cache mistakes clearly
-        if (error.message && error.message.includes('quarter_id')) {
-          return res.status(500).json({
-            success: false,
-            message: 'Member create failed due to an outdated API field. Please retry after the latest deploy.',
           });
         }
 

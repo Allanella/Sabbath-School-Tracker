@@ -93,26 +93,56 @@ const MemberManagement = () => {
       showToast('error', 'Please select a class.');
       return;
     }
+    if (saving) return;
+
+    const name = memberName.trim();
+    const targetClassId = modalClass;
+    const isEdit = !!editingMember;
+    const editingId = editingMember?.id;
+
+    // Instant feedback: close modal and update list before the network round-trip finishes
+    setSaving(true);
+    closeModal();
+
+    const tempId = `temp-${Date.now()}`;
+    if (isEdit) {
+      setMembers((prev) =>
+        prev.map((m) => (m.id === editingId ? { ...m, member_name: name } : m))
+      );
+    } else if (String(targetClassId) === String(selectedClass)) {
+      setMembers((prev) =>
+        [...prev, { id: tempId, member_name: name, class_id: targetClassId, is_active: true }]
+          .sort((a, b) => (a.member_name || '').localeCompare(b.member_name || ''))
+      );
+    }
+
     try {
-      setSaving(true);
-      if (editingMember) {
-        await classMemberService.update(editingMember.id, { member_name: memberName.trim() });
+      if (isEdit) {
+        await classMemberService.update(editingId, { member_name: name });
         showToast('success', '✅ Member updated successfully!');
       } else {
-        // Do not send quarter_id — it belongs on classes, not class_members
-        await classMemberService.create({
-          class_id: modalClass,
-          member_name: memberName.trim(),
+        const created = await classMemberService.create({
+          class_id: targetClassId,
+          member_name: name,
         });
+        const saved = created?.data || created;
+        if (String(targetClassId) === String(selectedClass) && saved?.id) {
+          setMembers((prev) =>
+            prev
+              .map((m) => (m.id === tempId ? { ...saved, is_active: true } : m))
+              .sort((a, b) => (a.member_name || '').localeCompare(b.member_name || ''))
+          );
+        } else if (String(targetClassId) !== String(selectedClass)) {
+          setSelectedClass(targetClassId);
+        }
         showToast('success', '✅ Member added successfully!');
       }
-
-      closeModal();
-      loadMembers(selectedClass);
-      if (!editingMember && modalClass !== selectedClass) {
-        setSelectedClass(modalClass);
-      }
     } catch (err) {
+      if (isEdit) {
+        loadMembers(selectedClass);
+      } else {
+        setMembers((prev) => prev.filter((m) => m.id !== tempId));
+      }
       const msg = err.response?.data?.message || err.message || 'Failed to save member';
       showToast('error', `❌ ${msg}`);
     } finally {
@@ -122,11 +152,13 @@ const MemberManagement = () => {
 
   const handleDelete = async (member) => {
     if (!window.confirm(`Remove "${member.member_name}" from this class?`)) return;
+    const previous = members;
+    setMembers((prev) => prev.filter((m) => m.id !== member.id));
     try {
       await classMemberService.delete(member.id);
       showToast('success', '✅ Member removed successfully!');
-      loadMembers(selectedClass);
     } catch (err) {
+      setMembers(previous);
       const msg = err.response?.data?.message || err.message || 'Failed to remove member';
       showToast('error', `❌ ${msg}`);
     }
