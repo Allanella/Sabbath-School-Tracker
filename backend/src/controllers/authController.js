@@ -86,15 +86,30 @@ const authController = {
   login: async (req, res, next) => {
     try {
       const { email, password } = req.body;
+      const normalizedEmail = String(email || '').trim().toLowerCase();
 
+      // Look up by email first so we can distinguish inactive accounts
       const { data: user, error } = await supabase
         .from('users')
         .select('*')
-        .ilike('email', email.trim())
-        .eq('is_active', true)
-        .single();
+        .ilike('email', normalizedEmail)
+        .maybeSingle();
 
       if (error || !user) {
+        return res.status(401).json({
+          success: false,
+          message: 'Invalid email or password',
+        });
+      }
+
+      if (user.is_active === false) {
+        return res.status(403).json({
+          success: false,
+          message: 'Account is deactivated. Contact your administrator.',
+        });
+      }
+
+      if (!user.password_hash) {
         return res.status(401).json({
           success: false,
           message: 'Invalid email or password',

@@ -45,11 +45,21 @@ const Login = () => {
         navigate('/reports/weekly');
       }
     } catch (err) {
-      // Drills down into the specific validation errors we found in the console
-      const serverMessage = err.response?.data?.errors?.[0]?.msg;
+      const firstValidationError = err.response?.data?.errors?.[0];
+      const serverMessage =
+        firstValidationError?.message || firstValidationError?.msg;
       const generalMessage = err.response?.data?.message;
-      
-      setError(serverMessage || generalMessage || 'Login failed. Please check your credentials.');
+      const networkMessage =
+        !err.response && (err.message === 'Network Error' || err.code === 'ERR_NETWORK')
+          ? 'Cannot reach the server. Please try again later or contact your administrator.'
+          : null;
+
+      setError(
+        serverMessage ||
+          generalMessage ||
+          networkMessage ||
+          'Login failed. Please check your credentials.'
+      );
       console.error('Login Error Context:', err);
     } finally {
       setLoading(false);
