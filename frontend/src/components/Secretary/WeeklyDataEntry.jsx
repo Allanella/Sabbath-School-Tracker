@@ -353,7 +353,7 @@ const WeeklyDataEntry = () => {
         await classMemberService.update(editingMember.id, { member_name: newMemberName });
         showToast('✅ Member updated successfully!');
       } else {
-        await classMemberService.create({ class_id: selectedClass, quarter_id: currentQuarterId, member_name: newMemberName });
+        await classMemberService.create({ class_id: selectedClass, member_name: newMemberName.trim() });
         showToast('✅ Member added successfully!');
       }
       setNewMemberName('');
@@ -401,7 +401,7 @@ const WeeklyDataEntry = () => {
       for (const item of localMembers) {
         try {
           if (item.action === 'create') {
-            await classMemberService.create({ class_id: item.data.class_id, quarter_id: item.data.quarter_id, member_name: item.data.member_name });
+            await classMemberService.create({ class_id: item.data.class_id, member_name: item.data.member_name });
             syncedCount++;
           } else if (item.action === 'delete' && !item.memberId.startsWith('temp-')) {
             await classMemberService.delete(item.memberId);

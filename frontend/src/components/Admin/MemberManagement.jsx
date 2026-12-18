@@ -95,15 +95,13 @@ const MemberManagement = () => {
     }
     try {
       setSaving(true);
-      const quarterId = localStorage.getItem('selectedQuarterId') || '';
-
       if (editingMember) {
         await classMemberService.update(editingMember.id, { member_name: memberName.trim() });
         showToast('success', '✅ Member updated successfully!');
       } else {
+        // Do not send quarter_id — it belongs on classes, not class_members
         await classMemberService.create({
           class_id: modalClass,
-          quarter_id: quarterId,
           member_name: memberName.trim(),
         });
         showToast('success', '✅ Member added successfully!');
@@ -292,7 +290,7 @@ const MemberManagement = () => {
                 className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-slate-800 font-medium focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition"
               />
               <p className="text-xs text-slate-400 mt-1.5">
-                Each member can only appear once per quarter across all classes.
+                Each member can appear only once in a class, and only once across classes in the same quarter.
               </p>
             </div>
 
