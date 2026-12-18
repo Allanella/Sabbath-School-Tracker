@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { Search, User, X, AlertCircle } from 'lucide-react';
 import axios from 'axios';
+import { API_BASE } from '../../services/api';
 
-const API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:5000') + '/api';
+const API_URL = API_BASE;
 
 console.log('🔍 DEBUG - API_URL loaded:', API_URL);
 console.log('🔍 DEBUG - Environment:', import.meta.env.MODE);

@@ -1,11 +1,30 @@
 import axios from 'axios';
 
-// Accept either "http://host:5000" or "http://host:5000/api" without doubling /api
-const rawApiUrl = import.meta.env.VITE_API_URL || 'http://localhost:5000';
-const API_URL = String(rawApiUrl).replace(/\/api\/?$/, '');
+// Resolve API base URL.
+// In production we prefer same-origin "/api" so Vercel can proxy to Render.
+// That avoids login failures when the browser/ISP cannot resolve onrender.com.
+export const resolveApiBase = () => {
+  const configured = import.meta.env.VITE_API_URL;
+
+  if (import.meta.env.PROD) {
+    if (
+      !configured ||
+      configured === 'same-origin' ||
+      String(configured).includes('onrender.com')
+    ) {
+      return '/api';
+    }
+    return `${String(configured).replace(/\/api\/?$/, '')}/api`;
+  }
+
+  const raw = configured || 'http://localhost:5000';
+  return `${String(raw).replace(/\/api\/?$/, '')}/api`;
+};
+
+export const API_BASE = resolveApiBase();
 
 const api = axios.create({
-  baseURL: `${API_URL}/api`,
+  baseURL: API_BASE,
   headers: {
     'Content-Type': 'application/json',
   },

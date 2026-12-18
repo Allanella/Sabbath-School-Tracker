@@ -7,7 +7,13 @@ const ENV_URL =
   (typeof process !== "undefined" && process.env && process.env.REACT_APP_API_URL) ||
   "";
 
-const RAW_BASE = ENV_URL ? `${ENV_URL}/api/quarters` : "/api/quarters";
+// In production, prefer same-origin /api (Vercel proxies to Render)
+const useSameOrigin =
+  !ENV_URL ||
+  ENV_URL === "same-origin" ||
+  String(ENV_URL).includes("onrender.com");
+
+const RAW_BASE = useSameOrigin ? "/api/quarters" : `${ENV_URL.replace(/\/api\/?$/, "")}/api/quarters`;
 const API_BASE_URL = RAW_BASE.replace(/\/+$/, "");
 
 const getQuarterDates = (quarter, year) => {
