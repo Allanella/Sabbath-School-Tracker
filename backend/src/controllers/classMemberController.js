@@ -1,6 +1,7 @@
 const supabase = require('../config/database');
 
 const normalizeName = (name) => String(name || '').trim().replace(/\s+/g, ' ');
+const namesMatch = (a, b) => normalizeName(a).toLowerCase() === normalizeName(b).toLowerCase();
 
 const classMemberController = {
   // Get all active members for a class
@@ -65,34 +66,42 @@ const classMemberController = {
 
       let matches = [];
       if (targetClass.quarter_id) {
-        const { data: existingMembers, error: checkError } = await supabase
-          .from('class_members')
-          .select(`
-            id,
-            class_id,
-            member_name,
-            is_active,
-            class:classes!inner (
-              class_name,
-              teacher_name,
-              quarter_id
-            )
-          `)
-          .ilike('member_name', member_name)
-          .eq('class.quarter_id', targetClass.quarter_id);
+        const { data: quarterClasses, error: quarterClassError } = await supabase
+          .from('classes')
+          .select('id, class_name, teacher_name, quarter_id')
+          .eq('quarter_id', targetClass.quarter_id)
+          .is('deleted_at', null);
 
-        if (checkError) {
-          console.error('Error checking existing member:', checkError);
-        } else {
-          matches = existingMembers || [];
+        if (quarterClassError) {
+          console.error('Error loading quarter classes for duplicate check:', quarterClassError);
+        }
+
+        const classIds = (quarterClasses || []).map((cls) => cls.id);
+        const classById = new Map((quarterClasses || []).map((cls) => [cls.id, cls]));
+
+        if (classIds.length > 0) {
+          const { data: existingMembers, error: checkError } = await supabase
+            .from('class_members')
+            .select('id, class_id, member_name, is_active')
+            .in('class_id', classIds);
+
+          if (checkError) {
+            console.error('Error checking existing member:', checkError);
+          } else {
+            matches = (existingMembers || [])
+              .filter((member) => namesMatch(member.member_name, member_name))
+              .map((member) => ({
+                ...member,
+                class: classById.get(member.class_id) || null,
+              }));
+          }
         }
       } else {
         const { data: sameClassRows } = await supabase
           .from('class_members')
           .select('id, class_id, member_name, is_active')
-          .eq('class_id', class_id)
-          .ilike('member_name', member_name);
-        matches = sameClassRows || [];
+          .eq('class_id', class_id);
+        matches = (sameClassRows || []).filter((member) => namesMatch(member.member_name, member_name));
       }
 
       const inactiveInClass = matches.find(
@@ -199,17 +208,16 @@ const classMemberController = {
 
       const quarterId = currentMember.class?.quarter_id;
 
-      // Duplicate name in same class
-      const { data: sameClass } = await supabase
+      const { data: sameClassRows } = await supabase
         .from('class_members')
-        .select('id')
-        .eq('class_id', currentMember.class_id)
-        .ilike('member_name', member_name)
-        .or('is_active.eq.true,is_active.is.null')
-        .neq('id', id)
-        .limit(1);
+        .select('id, member_name, is_active')
+        .eq('class_id', currentMember.class_id);
 
-      if (sameClass && sameClass.length > 0) {
+      const sameClass = (sameClassRows || []).find(
+        (member) => member.id !== id && member.is_active !== false && namesMatch(member.member_name, member_name)
+      );
+
+      if (sameClass) {
         return res.status(400).json({
           success: false,
           message: `"${member_name}" is already in this class`,
@@ -218,23 +226,33 @@ const classMemberController = {
 
       // Duplicate name elsewhere in the same quarter
       if (quarterId) {
-        const { data: existingMembers } = await supabase
-          .from('class_members')
-          .select(`
-            id,
-            member_name,
-            class:classes!inner (
-              class_name,
-              teacher_name,
-              quarter_id
-            )
-          `)
-          .ilike('member_name', member_name)
-          .eq('class.quarter_id', quarterId)
-          .or('is_active.eq.true,is_active.is.null')
-          .neq('id', id);
+        const { data: quarterClasses } = await supabase
+          .from('classes')
+          .select('id, class_name, teacher_name')
+          .eq('quarter_id', quarterId)
+          .is('deleted_at', null);
 
-        const existing = existingMembers && existingMembers.length > 0 ? existingMembers[0] : null;
+        const classIds = (quarterClasses || []).map((cls) => cls.id);
+        const classById = new Map((quarterClasses || []).map((cls) => [cls.id, cls]));
+        let existing = null;
+
+        if (classIds.length > 0) {
+          const { data: existingMembers } = await supabase
+            .from('class_members')
+            .select('id, class_id, member_name, is_active')
+            .in('class_id', classIds);
+
+          existing = (existingMembers || []).find(
+            (member) => member.id !== id && member.is_active !== false && namesMatch(member.member_name, member_name)
+          );
+
+          if (existing) {
+            existing = {
+              ...existing,
+              class: classById.get(existing.class_id) || null,
+            };
+          }
+        }
 
         if (existing) {
           const className = existing.class?.class_name || 'another class';

@@ -95,10 +95,20 @@ const MemberManagement = () => {
     }
     if (saving) return;
 
-    const name = memberName.trim();
+    const name = memberName.trim().replace(/\s+/g, ' ');
     const targetClassId = modalClass;
     const isEdit = !!editingMember;
     const editingId = editingMember?.id;
+
+    if (!isEdit && String(targetClassId) === String(selectedClass)) {
+      const alreadyExists = members.some(
+        (member) => String(member.member_name || '').trim().replace(/\s+/g, ' ').toLowerCase() === name.toLowerCase()
+      );
+      if (alreadyExists) {
+        showToast('error', `"${name}" is already in this class`);
+        return;
+      }
+    }
 
     // Instant feedback: close modal and update list before the network round-trip finishes
     setSaving(true);

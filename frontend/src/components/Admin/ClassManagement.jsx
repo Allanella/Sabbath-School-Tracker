@@ -70,7 +70,16 @@ const ClassManagement = () => {
     setLoading(true);
     try {
       const response = await classMemberService.getByClass(classId);
-      setClassMembers(response.data?.data || response.data || []);
+      const list = Array.isArray(response) ? response : (response?.data || []);
+      const seen = new Set();
+      setClassMembers(
+        list.filter((member) => {
+          const key = String(member.member_name || '').trim().replace(/\s+/g, ' ').toLowerCase();
+          if (!key || seen.has(key) || member.is_active === false) return false;
+          seen.add(key);
+          return true;
+        })
+      );
       setError('');
     } catch (err) {
       console.error('Failed to load class members:', err);
@@ -177,7 +186,15 @@ const ClassManagement = () => {
     setLoading(true);
 
     try {
-      const memberName = newMemberName.trim();
+      const memberName = newMemberName.trim().replace(/\s+/g, ' ');
+      const alreadyExists = classMembers.some(
+        (member) => String(member.member_name || '').trim().replace(/\s+/g, ' ').toLowerCase() === memberName.toLowerCase()
+      );
+      if (alreadyExists) {
+        setError(`"${memberName}" is already in this class`);
+        setLoading(false);
+        return;
+      }
       await classMemberService.create({
         class_id: selectedClassForMembers,
         member_name: memberName

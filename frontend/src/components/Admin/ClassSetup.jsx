@@ -66,7 +66,14 @@ const ClassSetup = () => {
             const members = Array.isArray(membersRes)
               ? membersRes
               : (membersRes?.data?.data || membersRes?.data || []);
-            return { ...cls, members: Array.isArray(members) ? members : [] };
+            const seen = new Set();
+            const uniqueMembers = (Array.isArray(members) ? members : []).filter((member) => {
+              const key = String(member.member_name || '').trim().replace(/\s+/g, ' ').toLowerCase();
+              if (!key || seen.has(key) || member.is_active === false) return false;
+              seen.add(key);
+              return true;
+            });
+            return { ...cls, members: uniqueMembers };
           } catch (memberErr) {
             console.error(`Failed to load members for class ${cls.id}:`, memberErr);
             return { ...cls, members: [] };
@@ -76,9 +83,9 @@ const ClassSetup = () => {
 
       setClasses(classesWithMembers);
 
-      // Sync active selectedClass state if member modal is currently open
+      // Keep the open member modal in sync with the freshly loaded member list
       if (selectedClass) {
-        const updatedSelected = cList.find(c => c.id === selectedClass.id);
+        const updatedSelected = classesWithMembers.find(c => c.id === selectedClass.id);
         if (updatedSelected) setSelectedClass(updatedSelected);
       }
     } catch (err) {
@@ -124,13 +131,23 @@ const ClassSetup = () => {
     e.preventDefault();
     if (!memberForm.member_name.trim() || !selectedClass) return;
 
+    const memberName = memberForm.member_name.trim().replace(/\s+/g, ' ');
+    const existingMembers = selectedClass.members || selectedClass.ClassMembers || [];
+    const alreadyExists = existingMembers.some(
+      (member) => String(member.member_name || '').trim().replace(/\s+/g, ' ').toLowerCase() === memberName.toLowerCase()
+    );
+    if (alreadyExists) {
+      setMessage({ type: 'error', text: `"${memberName}" is already in this class.` });
+      return;
+    }
+
     try {
       setSubmitting(true);
       setMessage({ type: '', text: '' });
 
       await api.post('/class-members', {
         class_id: selectedClass.id,
-        member_name: memberForm.member_name.trim()
+        member_name: memberName
       });
 
       setMessage({ type: 'success', text: 'Member added successfully!' });

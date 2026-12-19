@@ -348,10 +348,20 @@ const WeeklyDataEntry = () => {
         return;
       }
     }
-    const name = newMemberName.trim();
+    const name = newMemberName.trim().replace(/\s+/g, ' ');
     const isEdit = !!editingMember;
     const editingId = editingMember?.id;
     const tempId = `temp-${Date.now()}`;
+
+    if (!isEdit) {
+      const alreadyExists = members.some(
+        (member) => String(member.member_name || '').trim().replace(/\s+/g, ' ').toLowerCase() === name.toLowerCase()
+      );
+      if (alreadyExists) {
+        setMessage({ type: 'error', text: `"${name}" is already in this class.` });
+        return;
+      }
+    }
 
     // Close modal immediately for snappier feel
     setNewMemberName('');
