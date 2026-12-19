@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ss-tracker-v20261219';
+const CACHE_NAME = 'ss-tracker-v20261219b';
 const urlsToCache = [
   '/',
   '/login',
@@ -57,11 +57,21 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // Never cache hashed JS/CSS chunks. Stale chunk names break lazy routes after deploys.
+  if (event.request.url.includes('/assets/')) {
+    return;
+  }
+
   event.respondWith(
     fetch(event.request)
       .then((response) => {
-        // Only cache valid successful responses
-        if (!response || response.status !== 200 || response.type !== 'basic') {
+        const contentType = response.headers.get('content-type') || '';
+        if (
+          !response ||
+          response.status !== 200 ||
+          response.type !== 'basic' ||
+          contentType.includes('text/html')
+        ) {
           return response;
         }
 
