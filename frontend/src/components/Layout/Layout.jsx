@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { Outlet, Link, useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
-import InstallPWA from "../Common/InstallPWA";
 import quarterService from "../../services/quarterService";
 
 import {
@@ -44,10 +43,12 @@ const Layout = () => {
     };
 
     window.addEventListener("beforeinstallprompt", handler);
+    window.addEventListener("pwa-install-available", () => setShowInstallButton(true));
 
-    if (window.matchMedia("(display-mode: standalone)").matches) {
-      setShowInstallButton(false);
-    }
+    const standalone =
+      window.matchMedia("(display-mode: standalone)").matches ||
+      window.navigator.standalone === true;
+    setShowInstallButton(!standalone);
 
     return () => window.removeEventListener("beforeinstallprompt", handler);
   }, []);
@@ -130,18 +131,25 @@ const Layout = () => {
   };
 
   const handleInstall = async () => {
-    if (!deferredPrompt) {
-      alert("Installation not available. Please use your browser menu to install.");
+    const promptEvent = deferredPrompt || window.__deferredPwaPrompt;
+    if (!promptEvent) {
+      const iOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+      alert(
+        iOS
+          ? 'To install: tap Share, then tap "Add to Home Screen".'
+          : 'To install: open the browser menu and choose "Install app" or "Add to Home screen".'
+      );
       return;
     }
 
-    deferredPrompt.prompt();
-    const { outcome } = await deferredPrompt.userChoice;
+    promptEvent.prompt();
+    const { outcome } = await promptEvent.userChoice;
 
     if (outcome === "accepted") {
       setShowInstallButton(false);
     }
 
+    window.__deferredPwaPrompt = null;
     setDeferredPrompt(null);
   };
 
@@ -382,7 +390,6 @@ const Layout = () => {
         </footer>
       </div>
 
-      <InstallPWA />
     </div>
   );
 };

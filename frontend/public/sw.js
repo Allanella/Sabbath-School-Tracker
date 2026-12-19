@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ss-tracker-v1773250147';
+const CACHE_NAME = 'ss-tracker-v20261219';
 const urlsToCache = [
   '/',
   '/login',
@@ -46,6 +46,14 @@ self.addEventListener('fetch', (event) => {
   // Never intercept API calls - let them go directly to the network
   if (event.request.url.includes('onrender.com') ||
       event.request.url.includes('/api/')) {
+    return;
+  }
+
+  // Always fetch fresh HTML so installed apps pick up new deploys
+  if (event.request.mode === 'navigate' || event.request.destination === 'document') {
+    event.respondWith(
+      fetch(event.request).catch(() => caches.match('/login') || caches.match('/'))
+    );
     return;
   }
 

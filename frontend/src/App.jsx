@@ -3,6 +3,7 @@ import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-d
 import { AuthProvider } from './context/AuthContext';
 import ProtectedRoute from './components/Auth/ProtectedRoute';
 import ErrorBoundary from './components/Common/ErrorBoundary';
+import InstallPWA from './components/Common/InstallPWA';
 import Layout from './components/Layout/Layout';
 
 // Loading component
@@ -39,6 +40,7 @@ function App() {
     <ErrorBoundary>
       <Router>
         <AuthProvider>
+          <InstallPWA />
           <Suspense fallback={<LoadingSpinner />}>
             <Routes>
               {/* Public Login Route */}
