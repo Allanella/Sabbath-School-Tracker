@@ -1,63 +1,62 @@
-const CACHE_NAME = 'ss-tracker-v20261219b';
+const CACHE_NAME = 'ss-tracker-v20261219c';
 const urlsToCache = [
-  '/',
-  '/login',
-  '/admin',
-  '/secretary',
   '/manifest.json'
 ];
 
-// Install Service Worker
 self.addEventListener('install', (event) => {
-  console.log('Service Worker installing...');
   self.skipWaiting();
   event.waitUntil(
-    caches.open(CACHE_NAME)
-      .then((cache) => {
-        console.log('Opened cache');
-        return cache.addAll(urlsToCache);
-      })
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(urlsToCache))
   );
 });
 
-// Activate Service Worker
 self.addEventListener('activate', (event) => {
-  console.log('Service Worker activating...');
-  event.waitUntil(
-    caches.keys().then((cacheNames) => {
-      return Promise.all(
-        cacheNames.map((cacheName) => {
-          if (cacheName !== CACHE_NAME) {
-            console.log('Deleting old cache:', cacheName);
-            return caches.delete(cacheName);
-          }
-        })
-      );
-    })
-  );
-  return self.clients.claim();
+  event.waitUntil((async () => {
+    const cacheNames = await caches.keys();
+    const hadOldCaches = cacheNames.some((cacheName) => cacheName !== CACHE_NAME);
+
+    await Promise.all(
+      cacheNames.map((cacheName) => {
+        if (cacheName !== CACHE_NAME) {
+          return caches.delete(cacheName);
+        }
+        return Promise.resolve();
+      })
+    );
+
+    await self.clients.claim();
+
+    if (!hadOldCaches) {
+      return;
+    }
+
+    const windowClients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    await Promise.all(
+      windowClients.map((client) => {
+        if (typeof client.navigate === 'function') {
+          return client.navigate(client.url);
+        }
+        return Promise.resolve();
+      })
+    );
+  })());
 });
 
-// Fetch with Network First strategy and scheme check
 self.addEventListener('fetch', (event) => {
-  // Only handle http and https requests to avoid chrome-extension errors
   if (!(event.request.url.indexOf('http') === 0)) return;
 
-  // Never intercept API calls - let them go directly to the network
   if (event.request.url.includes('onrender.com') ||
       event.request.url.includes('/api/')) {
     return;
   }
 
-  // Always fetch fresh HTML so installed apps pick up new deploys
   if (event.request.mode === 'navigate' || event.request.destination === 'document') {
     event.respondWith(
-      fetch(event.request).catch(() => caches.match('/login') || caches.match('/'))
+      fetch(event.request, { cache: 'no-store' }).catch(() => caches.match('/manifest.json'))
     );
     return;
   }
 
-  // Never cache hashed JS/CSS chunks. Stale chunk names break lazy routes after deploys.
   if (event.request.url.includes('/assets/')) {
     return;
   }
@@ -88,4 +87,3 @@ self.addEventListener('fetch', (event) => {
       })
   );
 });
-// rebuild Wed, Mar 11, 2026  3:17:08 PM

@@ -10,7 +10,9 @@ const reloadForNewDeploy = () => {
   const alreadyReloaded = sessionStorage.getItem('chunk-reload');
   if (alreadyReloaded) return false;
   sessionStorage.setItem('chunk-reload', '1');
-  window.location.reload();
+  const url = new URL(window.location.href);
+  url.searchParams.set('_reload', Date.now().toString());
+  window.location.replace(url.toString());
   return true;
 };
 
@@ -38,7 +40,9 @@ class ErrorBoundary extends React.Component {
 
   handleReset = () => {
     this.setState({ hasError: false, error: null, errorInfo: null });
-    window.location.reload();
+    const url = new URL(window.location.href);
+    url.searchParams.set('_reload', Date.now().toString());
+    window.location.replace(url.toString());
   };
 
   render() {

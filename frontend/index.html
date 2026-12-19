@@ -45,18 +45,35 @@
       });
 
       if ('serviceWorker' in navigator) {
+        const hadController = Boolean(navigator.serviceWorker.controller);
+        let refreshing = false;
+
+        navigator.serviceWorker.addEventListener('controllerchange', () => {
+          if (!hadController || refreshing) return;
+          refreshing = true;
+          window.location.reload();
+        });
+
         window.addEventListener('load', () => {
           console.log('Attempting to register service worker...');
-          
-          navigator.serviceWorker.register('/sw.js')
+
+          navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' })
             .then((registration) => {
               console.log('✅ SW registered successfully:', registration);
               console.log('SW scope:', registration.scope);
               console.log('SW state:', registration.active?.state);
+              registration.update();
             })
             .catch((error) => {
               console.error('❌ SW registration failed:', error);
             });
+        });
+
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState !== 'visible') return;
+          navigator.serviceWorker.getRegistration().then((registration) => {
+            if (registration) registration.update();
+          });
         });
       } else {
         console.error('❌ Service Workers not supported in this browser');

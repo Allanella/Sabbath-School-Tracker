@@ -8,7 +8,9 @@ window.addEventListener('vite:preloadError', (event) => {
   const alreadyReloaded = sessionStorage.getItem('chunk-reload');
   if (!alreadyReloaded) {
     sessionStorage.setItem('chunk-reload', '1');
-    window.location.reload();
+    const url = new URL(window.location.href);
+    url.searchParams.set('_reload', Date.now().toString());
+    window.location.replace(url.toString());
   }
 });
 
