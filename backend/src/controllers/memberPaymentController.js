@@ -186,18 +186,25 @@ const getClassPaymentTotals = async (req, res) => {
 
     if (membersError) throw membersError;
 
-    const memberIds = members.map((m) => m.id);
+    const activeMembers = (members || []).filter((m) => m.is_active !== false);
+    const memberIds = activeMembers.map((m) => m.id);
 
-    const { data: totals, error: totalsError } = await supabase
-      .from('member_payment_totals')
-      .select('*')
-      .in('member_id', memberIds)
-      .eq('quarter_id', quarter_id);
+    let totals = [];
+    if (memberIds.length > 0) {
+      const { data: totalsData, error: totalsError } = await supabase
+        .from('member_payment_totals')
+        .select('*')
+        .in('member_id', memberIds)
+        .eq('quarter_id', quarter_id);
 
-    if (totalsError) throw totalsError;
+      if (totalsError) throw totalsError;
+      totals = totalsData || [];
+    }
 
-    const result = members.map((member) => {
-      const memberTotal = totals.find((t) => t.member_id === member.id);
+    const totalsByMember = new Map(totals.map((t) => [t.member_id, t]));
+
+    const result = activeMembers.map((member) => {
+      const memberTotal = totalsByMember.get(member.id);
       return {
         ...member,
         totals: memberTotal
@@ -238,6 +245,109 @@ const getClassPaymentTotals = async (req, res) => {
     res.status(500).json({
       success: false,
       message: 'Failed to fetch class payment totals',
+      error: error.message,
+    });
+  }
+};
+
+// Fast summary for every class in a quarter (avoids one request per class)
+const getQuarterClassPaymentSummary = async (req, res) => {
+  try {
+    const { quarterId } = req.params;
+
+    if (!quarterId) {
+      return res.status(400).json({
+        success: false,
+        message: 'quarterId is required',
+      });
+    }
+
+    const { data: classes, error: classesError } = await supabase
+      .from('classes')
+      .select('id, class_name, teacher_name, quarter_id')
+      .eq('quarter_id', quarterId)
+      .is('deleted_at', null)
+      .order('class_name', { ascending: true });
+
+    if (classesError) throw classesError;
+
+    const classList = classes || [];
+    const classIds = classList.map((c) => c.id);
+
+    if (classIds.length === 0) {
+      return res.json({ success: true, data: [], count: 0 });
+    }
+
+    const [{ data: members, error: membersError }, { data: totals, error: totalsError }] = await Promise.all([
+      supabase
+        .from('class_members')
+        .select('id, class_id, is_active')
+        .in('class_id', classIds),
+      supabase
+        .from('member_payment_totals')
+        .select('*')
+        .eq('quarter_id', quarterId),
+    ]);
+
+    if (membersError) throw membersError;
+    if (totalsError) throw totalsError;
+
+    const activeMembers = (members || []).filter((m) => m.is_active !== false);
+    const totalsByMember = new Map((totals || []).map((t) => [t.member_id, t]));
+    const membersByClass = new Map();
+
+    activeMembers.forEach((member) => {
+      if (!membersByClass.has(member.class_id)) membersByClass.set(member.class_id, []);
+      membersByClass.get(member.class_id).push(member);
+    });
+
+    const summary = classList.map((cls) => {
+      const classMembers = membersByClass.get(cls.id) || [];
+      let lessonEnglish = 0;
+      let lessonLuganda = 0;
+      let mwEnglish = 0;
+      let mwLuganda = 0;
+      let offering = 0;
+      let membersWithPayments = 0;
+
+      classMembers.forEach((member) => {
+        const t = totalsByMember.get(member.id);
+        if (!t) return;
+        lessonEnglish += t.quarter_lesson_english_total || 0;
+        lessonLuganda += t.quarter_lesson_luganda_total || 0;
+        mwEnglish += t.quarter_morning_watch_english_total || 0;
+        mwLuganda += t.quarter_morning_watch_luganda_total || 0;
+        offering += t.quarter_offering_total || 0;
+        if ((t.quarter_grand_total || 0) > 0) membersWithPayments += 1;
+      });
+
+      const total = lessonEnglish + lessonLuganda + mwEnglish + mwLuganda + offering;
+
+      return {
+        class: cls,
+        lessonEnglish,
+        lessonLuganda,
+        mwEnglish,
+        mwLuganda,
+        offering,
+        total,
+        membersWithPayments,
+        totalMembers: classMembers.length,
+      };
+    });
+
+    summary.sort((a, b) => b.total - a.total);
+
+    res.json({
+      success: true,
+      data: summary,
+      count: summary.length,
+    });
+  } catch (error) {
+    console.error('Error fetching quarter class payment summary:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Failed to fetch payment summary',
       error: error.message,
     });
   }
@@ -331,6 +441,7 @@ module.exports = {
   getMemberPaymentHistory,
   getMemberTotals,
   getQuarterPayments,
+  getQuarterClassPaymentSummary,
   getClassPaymentTotals,
   getWeekPayments,
   deletePayment,

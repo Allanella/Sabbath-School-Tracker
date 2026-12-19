@@ -36,6 +36,12 @@ const paymentService = {
     return response.data;
   },
 
+  // One request for every class summary in a quarter
+  getQuarterClassPaymentSummary: async (quarterId) => {
+    const response = await api.get(`/member-payments/quarter/${quarterId}/class-summary`);
+    return response.data;
+  },
+
   // Delete a payment record
   deletePayment: async (paymentId) => {
     const response = await api.delete(`/member-payments/${paymentId}`);

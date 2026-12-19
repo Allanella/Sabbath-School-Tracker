@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { DollarSign, Users, Calendar, TrendingUp, Download, Filter, AlertCircle } from 'lucide-react';
 import paymentService from '../../services/paymentService';
-import classMemberService from '../../services/classMemberService';
 import classService from '../../services/classService';
 import quarterService from '../../services/quarterService';
 
@@ -9,10 +8,11 @@ const PaymentManagement = () => {
   const [classes, setClasses] = useState([]);
   const [quarters, setQuarters] = useState([]);
   const [selectedClass, setSelectedClass] = useState('all');
-  const [selectedQuarter, setSelectedQuarter] = useState('');
+  const [selectedQuarter, setSelectedQuarter] = useState(
+    () => localStorage.getItem('selectedQuarterId') || ''
+  );
   const [selectedWeek, setSelectedWeek] = useState('all');
   const [paymentType, setPaymentType] = useState('all');
-  const [members, setMembers] = useState([]);
   const [paymentTotals, setPaymentTotals] = useState([]);
   const [allClassesSummary, setAllClassesSummary] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -24,19 +24,19 @@ const PaymentManagement = () => {
 
   useEffect(() => {
     if (selectedQuarter) {
+      setSelectedClass('all');
       loadClasses(selectedQuarter);
     }
   }, [selectedQuarter]);
 
   useEffect(() => {
-    if (selectedQuarter) {
-      if (selectedClass === 'all') {
-        loadAllClassesData();
-      } else if (selectedClass) {
-        loadPaymentData();
-      }
+    if (!selectedQuarter) return;
+    if (selectedClass === 'all') {
+      loadAllClassesData();
+    } else if (selectedClass) {
+      loadPaymentData();
     }
-  }, [selectedClass, selectedQuarter, selectedWeek, paymentType]);
+  }, [selectedClass, selectedQuarter]);
 
   const loadQuarters = async () => {
     try {
@@ -44,11 +44,13 @@ const PaymentManagement = () => {
       const allQuarters = Array.isArray(response) ? response : (response.data || []);
       const quartersList = allQuarters.filter(q => q.year === 2026);
       setQuarters(quartersList);
+
+      const savedId = localStorage.getItem('selectedQuarterId');
+      const savedQuarter = quartersList.find(q => q.id === savedId);
       const activeQuarter = quartersList.find(q => q.is_active);
-      if (activeQuarter) {
-        setSelectedQuarter(activeQuarter.id);
-      } else if (quartersList.length > 0) {
-        setSelectedQuarter(quartersList[0].id);
+      const nextQuarter = savedQuarter || activeQuarter || quartersList[0];
+      if (nextQuarter && nextQuarter.id !== selectedQuarter) {
+        setSelectedQuarter(nextQuarter.id);
       }
     } catch (error) {
       console.error('Failed to load quarters:', error);
@@ -61,7 +63,6 @@ const PaymentManagement = () => {
       const response = await classService.getAll(quarterId);
       const classList = Array.isArray(response) ? response : (response.data || []);
       setClasses(classList);
-      setSelectedClass('all');
     } catch (error) {
       console.error('Failed to load classes:', error);
       setClasses([]);
@@ -72,42 +73,10 @@ const PaymentManagement = () => {
     try {
       setLoading(true);
       setError('');
-      const summary = [];
-
-      for (const cls of classes) {
-        const totalsResponse = await paymentService.getClassPaymentTotals(cls.id, selectedQuarter);
-        const members = Array.isArray(totalsResponse) ? totalsResponse : (totalsResponse.data || []);
-
-        let lessonEnglish = 0, lessonLuganda = 0, mwEnglish = 0, mwLuganda = 0, offering = 0, weeksPaid = 0;
-        let membersWithPayments = 0;
-
-        members.forEach(member => {
-          const t = member.totals || {};
-          lessonEnglish += t.lesson_english || 0;
-          lessonLuganda += t.lesson_luganda || 0;
-          mwEnglish += t.morning_watch_english || 0;
-          mwLuganda += t.morning_watch_luganda || 0;
-          offering += t.offering || 0;
-          weeksPaid += t.weeks_paid || 0;
-          if ((t.quarter_grand_total || 0) > 0) membersWithPayments++;
-        });
-
-        const total = lessonEnglish + lessonLuganda + mwEnglish + mwLuganda + offering;
-
-        summary.push({
-          class: cls,
-          lessonEnglish,
-          lessonLuganda,
-          mwEnglish,
-          mwLuganda,
-          offering,
-          total,
-          membersWithPayments,
-          totalMembers: members.length,
-        });
-      }
-
-      summary.sort((a, b) => b.total - a.total);
+      const summaryResponse = await paymentService.getQuarterClassPaymentSummary(selectedQuarter);
+      const summary = Array.isArray(summaryResponse)
+        ? summaryResponse
+        : (summaryResponse.data || []);
       setAllClassesSummary(summary);
     } catch (error) {
       console.error('Failed to load all classes data:', error);
@@ -121,12 +90,6 @@ const PaymentManagement = () => {
     try {
       setLoading(true);
       setError('');
-
-      const membersResponse = await classMemberService.getByClass(selectedClass);
-      const membersList = Array.isArray(membersResponse)
-        ? membersResponse
-        : (membersResponse.data || []);
-      setMembers(membersList);
 
       const totalsResponse = await paymentService.getClassPaymentTotals(selectedClass, selectedQuarter);
       const totalsData = Array.isArray(totalsResponse)
