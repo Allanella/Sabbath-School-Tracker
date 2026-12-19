@@ -9,7 +9,7 @@ const quarterService = {
   delete: (id) => api.delete(`/quarters/${id}`),
   setActive: (id) => api.post('/quarters/set-active', { quarter_id: id }),
   copyFromPreviousQuarter: (sourceQuarterId, targetQuarterId) =>
-    api.post('/quarters/copy', {
+    api.post('/quarters/copy-members', {
       source_quarter_id: sourceQuarterId,
       target_quarter_id: targetQuarterId,
     }),

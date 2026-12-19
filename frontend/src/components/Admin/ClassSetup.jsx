@@ -39,7 +39,9 @@ const ClassSetup = () => {
       setQuarters(qList);
 
       // Select active quarter by default or fallback to first quarter
-      const active = qList.find(q => q.is_active) || qList[0];
+      const savedId = localStorage.getItem('selectedQuarterId');
+      const saved = qList.find(q => q.id === savedId);
+      const active = saved || qList.find(q => q.is_active) || qList[0];
       if (active) setSelectedQuarter(active);
     } catch (err) {
       console.error('Failed to load quarters:', err);
@@ -56,8 +58,23 @@ const ClassSetup = () => {
       const quarterId = typeof selectedQuarter === 'object' ? selectedQuarter.id : selectedQuarter;
       const res = await classService.getByQuarter(quarterId);
       const cList = Array.isArray(res) ? res : (res?.data?.data || res?.data || []);
-      
-      setClasses(cList);
+
+      const classesWithMembers = await Promise.all(
+        cList.map(async (cls) => {
+          try {
+            const membersRes = await api.get(`/class-members/class/${cls.id}`);
+            const members = Array.isArray(membersRes)
+              ? membersRes
+              : (membersRes?.data?.data || membersRes?.data || []);
+            return { ...cls, members: Array.isArray(members) ? members : [] };
+          } catch (memberErr) {
+            console.error(`Failed to load members for class ${cls.id}:`, memberErr);
+            return { ...cls, members: [] };
+          }
+        })
+      );
+
+      setClasses(classesWithMembers);
 
       // Sync active selectedClass state if member modal is currently open
       if (selectedClass) {

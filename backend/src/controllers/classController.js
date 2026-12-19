@@ -120,7 +120,7 @@ exports.getDeleted = async (req, res) => {
 // Create new class
 exports.create = async (req, res) => {
   try {
-    const { class_name, name, quarter_id } = req.body;
+    const { class_name, name, quarter_id, teacher_name, secretary_name, secretary_id, church_name } = req.body;
     const title = class_name || name;
 
     if (!title) {
@@ -130,8 +130,15 @@ exports.create = async (req, res) => {
       });
     }
 
-    const insertData = { class_name: title, is_active: true };
+    const insertData = {
+      class_name: title,
+      is_active: true,
+      teacher_name: teacher_name || '',
+      secretary_name: secretary_name || '',
+      church_name: church_name || 'Kanyanya SDA Church',
+    };
     if (quarter_id) insertData.quarter_id = quarter_id;
+    if (secretary_id) insertData.secretary_id = secretary_id;
 
     const { data, error } = await supabase
       .from('classes')

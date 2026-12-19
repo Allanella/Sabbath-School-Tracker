@@ -1,7 +1,106 @@
 const supabase = require('../config/database');
 
+const normalizeName = (value) => String(value || '').trim().toLowerCase();
+
+const copyQuarterClassesAndMembers = async (sourceQuarterId, targetQuarterId) => {
+  const { data: sourceClasses, error: classesError } = await supabase
+    .from('classes')
+    .select('*')
+    .eq('quarter_id', sourceQuarterId)
+    .is('deleted_at', null);
+
+  if (classesError) throw classesError;
+
+  const { data: existingTargetClasses, error: targetError } = await supabase
+    .from('classes')
+    .select('id, class_name')
+    .eq('quarter_id', targetQuarterId)
+    .is('deleted_at', null);
+
+  if (targetError) throw targetError;
+
+  const targetByName = new Map(
+    (existingTargetClasses || []).map((cls) => [normalizeName(cls.class_name), cls])
+  );
+
+  let totalClassesCopied = 0;
+  let totalMembersCopied = 0;
+
+  for (const sourceClass of sourceClasses || []) {
+    let targetClass = targetByName.get(normalizeName(sourceClass.class_name));
+
+    if (!targetClass) {
+      const { data: newClass, error: newClassError } = await supabase
+        .from('classes')
+        .insert({
+          quarter_id: targetQuarterId,
+          class_name: sourceClass.class_name,
+          teacher_name: sourceClass.teacher_name || '',
+          secretary_name: sourceClass.secretary_name || '',
+          secretary_id: sourceClass.secretary_id || null,
+          church_name: sourceClass.church_name || 'Kanyanya SDA Church',
+          is_active: true,
+        })
+        .select()
+        .single();
+
+      if (newClassError) {
+        console.error(`Error creating class ${sourceClass.class_name}:`, newClassError);
+        continue;
+      }
+
+      targetClass = newClass;
+      targetByName.set(normalizeName(newClass.class_name), newClass);
+      totalClassesCopied += 1;
+    }
+
+    const { data: sourceMembers, error: membersError } = await supabase
+      .from('class_members')
+      .select('member_name, is_active')
+      .eq('class_id', sourceClass.id)
+      .or('is_active.eq.true,is_active.is.null');
+
+    if (membersError) {
+      console.error(`Error fetching members for class ${sourceClass.class_name}:`, membersError);
+      continue;
+    }
+
+    const { data: existingMembers } = await supabase
+      .from('class_members')
+      .select('member_name')
+      .eq('class_id', targetClass.id);
+
+    const existingNames = new Set((existingMembers || []).map((m) => normalizeName(m.member_name)));
+    const membersToInsert = (sourceMembers || [])
+      .filter((member) => member.member_name && !existingNames.has(normalizeName(member.member_name)))
+      .map((member) => ({
+        class_id: targetClass.id,
+        member_name: member.member_name,
+        is_active: true,
+      }));
+
+    if (membersToInsert.length === 0) continue;
+
+    const { data: newMembers, error: insertMembersError } = await supabase
+      .from('class_members')
+      .insert(membersToInsert)
+      .select();
+
+    if (insertMembersError) {
+      console.error(`Error inserting members for ${targetClass.class_name}:`, insertMembersError);
+    } else if (newMembers) {
+      totalMembersCopied += newMembers.length;
+    }
+  }
+
+  return {
+    classes_copied: totalClassesCopied,
+    members_copied: totalMembersCopied,
+  };
+};
+
 const quarterController = {
-  // Create new quarter with optional member copying from a previous quarter
+  // Create new quarter with optional class/member copying from a previous quarter
   create: async (req, res, next) => {
     try {
       const { name, year, start_date, end_date, copy_from_quarter_id } = req.body;
@@ -45,33 +144,23 @@ const quarterController = {
 
       if (createError) throw createError;
 
-      let copiedCount = 0;
+      let copyResult = { classes_copied: 0, members_copied: 0 };
 
-      // 3. Copy members via RPC or fallback if source quarter is provided
       if (copy_from_quarter_id) {
-        const { data: count, error: copyError } = await supabase.rpc(
-          'copy_quarter_members',
-          {
-            p_source_quarter_id: copy_from_quarter_id,
-            p_target_quarter_id: newQuarter.id
-          }
-        );
-
-        if (copyError) {
-          console.error('Error copying members during creation:', copyError);
-        } else {
-          copiedCount = count || 0;
-        }
+        copyResult = await copyQuarterClassesAndMembers(copy_from_quarter_id, newQuarter.id);
       }
 
       return res.status(201).json({
         success: true,
         message: `Quarter created successfully.${
-          copy_from_quarter_id ? ` Copied ${copiedCount} members.` : ''
+          copy_from_quarter_id
+            ? ` Copied ${copyResult.classes_copied} classes and ${copyResult.members_copied} members.`
+            : ''
         }`,
         data: {
           ...newQuarter,
-          copied_members_count: copiedCount
+          copied_classes_count: copyResult.classes_copied,
+          copied_members_count: copyResult.members_copied,
         }
       });
     } catch (error) {
@@ -173,82 +262,12 @@ const quarterController = {
         });
       }
 
-      // 1. Fetch classes from source quarter
-      const { data: sourceClasses, error: classesError } = await supabase
-        .from('classes')
-        .select('*')
-        .eq('quarter_id', source_quarter_id);
-
-      if (classesError) {
-        console.error('Error fetching source classes:', classesError);
-        throw classesError;
-      }
-
-      let totalClassesCopied = 0;
-      let totalMembersCopied = 0;
-
-      // 2. Loop through classes and duplicate them into target quarter
-      for (const sourceClass of sourceClasses || []) {
-        const { data: newClass, error: newClassError } = await supabase
-          .from('classes')
-          .insert({
-            quarter_id: target_quarter_id,
-            class_name: sourceClass.class_name,
-            teacher_name: sourceClass.teacher_name,
-            secretary_name: sourceClass.secretary_name || '',
-            secretary_id: sourceClass.secretary_id,
-            church_name: sourceClass.church_name
-          })
-          .select()
-          .single();
-
-        if (newClassError) {
-          console.error(`Error creating class ${sourceClass.class_name}:`, newClassError);
-          continue;
-        }
-
-        totalClassesCopied++;
-
-        // 3. Get active members from source class
-        const { data: sourceMembers, error: membersError } = await supabase
-          .from('class_members')
-          .select('*')
-          .eq('class_id', sourceClass.id)
-          .eq('is_active', true);
-
-        if (membersError) {
-          console.error(`Error fetching members for class ${sourceClass.class_name}:`, membersError);
-          continue;
-        }
-
-        // 4. Insert members into new class
-        if (sourceMembers && sourceMembers.length > 0) {
-          const membersToInsert = sourceMembers.map((member) => ({
-            class_id: newClass.id,
-            member_name: member.member_name,
-            is_active: true
-          }));
-
-          const { data: newMembers, error: insertMembersError } = await supabase
-            .from('class_members')
-            .insert(membersToInsert)
-            .select();
-
-          if (insertMembersError) {
-            console.error(`Error inserting members for ${newClass.class_name}:`, insertMembersError);
-          } else if (newMembers) {
-            totalMembersCopied += newMembers.length;
-          }
-        }
-      }
+      const copyResult = await copyQuarterClassesAndMembers(source_quarter_id, target_quarter_id);
 
       return res.json({
         success: true,
         message: 'Quarter data copied successfully',
-        data: {
-          classes_copied: totalClassesCopied,
-          members_copied: totalMembersCopied
-        }
+        data: copyResult
       });
     } catch (error) {
       next(error);

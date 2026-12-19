@@ -13,5 +13,6 @@ router.get('/active', quarterController.getActive);
 router.post('/', checkRole('admin'), quarterController.create);
 router.post('/set-active', checkRole('admin'), quarterController.setActive);
 router.post('/copy-members', checkRole('admin'), quarterController.copyMembers);
+router.post('/copy', checkRole('admin'), quarterController.copyMembers);
 
 module.exports = router;

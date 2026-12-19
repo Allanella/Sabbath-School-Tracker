@@ -30,13 +30,16 @@ const getQuarterDates = (quarter, year) => {
 
 // Suggest next quarter automatically
 const getNextQuarter = (quarters) => {
+  const names = ["Q1", "Q2", "Q3", "Q4"];
   if (!quarters || quarters.length === 0) return { name: "Q1", year: new Date().getFullYear() };
   const active = quarters.find(q => q.is_active);
-  const latest = active || quarters[quarters.length - 1];
-  const names = ["Q1", "Q2", "Q3", "Q4"];
+  const latest = active || [...quarters].sort((a, b) => {
+    if (b.year !== a.year) return b.year - a.year;
+    return names.indexOf(b.name) - names.indexOf(a.name);
+  })[0];
   const idx = names.indexOf(latest.name);
-  if (idx === 3) return { name: "Q1", year: latest.year + 1 };
-  return { name: names[idx + 1], year: latest.year };
+  if (idx === 3) return { name: "Q1", year: Number(latest.year) + 1 };
+  return { name: names[idx + 1] || "Q1", year: Number(latest.year) };
 };
 
 export default function QuarterSetup() {
@@ -111,6 +114,7 @@ export default function QuarterSetup() {
           year: formData.year,
           start_date: formData.start_date,
           end_date: formData.end_date,
+          copy_from_quarter_id: formData.copy_from_quarter_id || undefined,
         }),
       });
 
@@ -121,26 +125,31 @@ export default function QuarterSetup() {
       const newQuarterId = newQuarter.id || newQuarter._id;
       let messages = [`✅ ${formData.name} ${formData.year} created`];
 
-      // Step 2: Copy classes + members if selected
-      if (formData.copy_from_quarter_id && newQuarterId) {
-        setSetupStep("Copying classes and members...");
-        try {
-          const copyRes = await fetch(`${API_BASE_URL}/copy`, {
-            method: "POST",
-            headers: getAuthHeaders(),
-            body: JSON.stringify({
-              source_quarter_id: formData.copy_from_quarter_id,
-              target_quarter_id: newQuarterId,
-            }),
-          });
-          const copyData = await parseResponse(copyRes);
-          if (copyRes.ok && copyData.success) {
-            messages.push(`✅ ${copyData.data?.classes_copied || 0} classes, ${copyData.data?.members_copied || 0} members copied`);
-          } else {
-            messages.push(`⚠️ Copy failed: ${copyData.message}`);
+      if (formData.copy_from_quarter_id) {
+        const copiedClasses = newQuarter.copied_classes_count ?? 0;
+        const copiedMembers = newQuarter.copied_members_count ?? 0;
+        if (copiedClasses > 0 || copiedMembers > 0) {
+          messages.push(`✅ ${copiedClasses} classes, ${copiedMembers} members copied`);
+        } else {
+          setSetupStep("Copying classes and members...");
+          try {
+            const copyRes = await fetch(`${API_BASE_URL}/copy-members`, {
+              method: "POST",
+              headers: getAuthHeaders(),
+              body: JSON.stringify({
+                source_quarter_id: formData.copy_from_quarter_id,
+                target_quarter_id: newQuarterId,
+              }),
+            });
+            const copyData = await parseResponse(copyRes);
+            if (copyRes.ok && copyData.success) {
+              messages.push(`✅ ${copyData.data?.classes_copied || 0} classes, ${copyData.data?.members_copied || 0} members copied`);
+            } else {
+              messages.push(`⚠️ Copy failed: ${copyData.message}`);
+            }
+          } catch (copyErr) {
+            messages.push(`⚠️ Copy failed: ${copyErr.message}`);
           }
-        } catch (copyErr) {
-          messages.push(`⚠️ Copy failed: ${copyErr.message}`);
         }
       }
 
@@ -155,6 +164,7 @@ export default function QuarterSetup() {
           });
           const activeData = await parseResponse(activeRes);
           if (activeRes.ok) {
+            localStorage.setItem("selectedQuarterId", newQuarterId);
             messages.push("✅ Set as active quarter");
           } else {
             messages.push(`⚠️ Could not set active: ${activeData.message}`);
@@ -186,6 +196,7 @@ export default function QuarterSetup() {
       });
       const data = await parseResponse(res);
       if (!res.ok) throw new Error(data.message || "Failed to set active quarter");
+      localStorage.setItem("selectedQuarterId", id);
       setSuccess("Active quarter updated successfully!");
       await fetchQuarters();
     } catch (err) {
