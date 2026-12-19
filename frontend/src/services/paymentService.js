@@ -29,16 +29,18 @@ const paymentService = {
   },
 
   // Get payment totals for all members in a class
-  getClassPaymentTotals: async (classId, quarterId) => {
-    const response = await api.get(`/member-payments/class/${classId}/totals`, {
-      params: { quarter_id: quarterId },
-    });
+  getClassPaymentTotals: async (classId, quarterId, weekNumber = null) => {
+    const params = { quarter_id: quarterId };
+    if (weekNumber && weekNumber !== 'all') params.week_number = weekNumber;
+    const response = await api.get(`/member-payments/class/${classId}/totals`, { params });
     return response.data;
   },
 
   // One request for every class summary in a quarter
-  getQuarterClassPaymentSummary: async (quarterId) => {
-    const response = await api.get(`/member-payments/quarter/${quarterId}/class-summary`);
+  getQuarterClassPaymentSummary: async (quarterId, weekNumber = null) => {
+    const params = {};
+    if (weekNumber && weekNumber !== 'all') params.week_number = weekNumber;
+    const response = await api.get(`/member-payments/quarter/${quarterId}/class-summary`, { params });
     return response.data;
   },
 

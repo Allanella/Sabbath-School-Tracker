@@ -1,5 +1,67 @@
 const supabase = require('../config/database');
 
+const emptyTotals = () => ({
+  lesson_english: 0,
+  lesson_luganda: 0,
+  morning_watch_english: 0,
+  morning_watch_luganda: 0,
+  offering: 0,
+  adult_lesson_english: 0,
+  adult_lesson_luganda: 0,
+  quarter_grand_total: 0,
+  year_grand_total: 0,
+  weeks_paid: 0,
+});
+
+const totalsFromHistory = (payment) => {
+  if (!payment) return emptyTotals();
+
+  const adultEnglish =
+    (payment.adult_lesson_english_10k ? 10000 : 0) +
+    (payment.adult_lesson_english_20k ? 20000 : 0);
+  const adultLuganda =
+    (payment.adult_lesson_luganda_10k ? 10000 : 0) +
+    (payment.adult_lesson_luganda_20k ? 20000 : 0);
+
+  const lesson_english = Number(payment.lesson_english || 0) + adultEnglish;
+  const lesson_luganda = Number(payment.lesson_luganda || 0) + adultLuganda;
+  const morning_watch_english = Number(payment.morning_watch_english || 0);
+  const morning_watch_luganda = Number(payment.morning_watch_luganda || 0);
+  const offering = Number(payment.offering || 0);
+  const weekTotal =
+    Number(payment.week_total) ||
+    lesson_english + lesson_luganda + morning_watch_english + morning_watch_luganda + offering;
+
+  return {
+    lesson_english,
+    lesson_luganda,
+    morning_watch_english,
+    morning_watch_luganda,
+    offering,
+    adult_lesson_english: adultEnglish,
+    adult_lesson_luganda: adultLuganda,
+    quarter_grand_total: weekTotal,
+    year_grand_total: weekTotal,
+    weeks_paid: weekTotal > 0 ? 1 : 0,
+  };
+};
+
+const totalsFromQuarterRow = (memberTotal) => {
+  if (!memberTotal) return emptyTotals();
+  return {
+    lesson_english: memberTotal.quarter_lesson_english_total || 0,
+    lesson_luganda: memberTotal.quarter_lesson_luganda_total || 0,
+    morning_watch_english: memberTotal.quarter_morning_watch_english_total || 0,
+    morning_watch_luganda: memberTotal.quarter_morning_watch_luganda_total || 0,
+    offering: memberTotal.quarter_offering_total || 0,
+    adult_lesson_english: memberTotal.quarter_adult_lesson_english_total || 0,
+    adult_lesson_luganda: memberTotal.quarter_adult_lesson_luganda_total || 0,
+    quarter_grand_total: memberTotal.quarter_grand_total || 0,
+    year_grand_total: memberTotal.year_grand_total || 0,
+    weeks_paid: memberTotal.weeks_paid || 0,
+  };
+};
+
 // Record a payment for a member
 const recordPayment = async (req, res) => {
   try {
@@ -147,7 +209,7 @@ const getQuarterPayments = async (req, res) => {
 const getClassPaymentTotals = async (req, res) => {
   try {
     const { classId } = req.params;
-    let { quarter_id, quarter_name } = req.query;
+    let { quarter_id, quarter_name, week_number } = req.query;
 
     // Resolve "Q2 2026" → actual UUID if name passed instead of ID
     if (!quarter_id && quarter_name) {
@@ -188,52 +250,52 @@ const getClassPaymentTotals = async (req, res) => {
 
     const activeMembers = (members || []).filter((m) => m.is_active !== false);
     const memberIds = activeMembers.map((m) => m.id);
+    const weekNumber = week_number && week_number !== 'all' ? parseInt(week_number, 10) : null;
 
-    let totals = [];
-    if (memberIds.length > 0) {
-      const { data: totalsData, error: totalsError } = await supabase
-        .from('member_payment_totals')
-        .select('*')
-        .in('member_id', memberIds)
-        .eq('quarter_id', quarter_id);
+    const result = [];
 
-      if (totalsError) throw totalsError;
-      totals = totalsData || [];
+    if (weekNumber) {
+      let payments = [];
+      if (memberIds.length > 0) {
+        const { data: paymentRows, error: paymentsError } = await supabase
+          .from('member_payment_history')
+          .select('*')
+          .in('member_id', memberIds)
+          .eq('quarter_id', quarter_id)
+          .eq('week_number', weekNumber);
+
+        if (paymentsError) throw paymentsError;
+        payments = paymentRows || [];
+      }
+
+      const paymentsByMember = new Map(payments.map((p) => [p.member_id, p]));
+      activeMembers.forEach((member) => {
+        result.push({
+          ...member,
+          totals: totalsFromHistory(paymentsByMember.get(member.id)),
+        });
+      });
+    } else {
+      let totals = [];
+      if (memberIds.length > 0) {
+        const { data: totalsData, error: totalsError } = await supabase
+          .from('member_payment_totals')
+          .select('*')
+          .in('member_id', memberIds)
+          .eq('quarter_id', quarter_id);
+
+        if (totalsError) throw totalsError;
+        totals = totalsData || [];
+      }
+
+      const totalsByMember = new Map(totals.map((t) => [t.member_id, t]));
+      activeMembers.forEach((member) => {
+        result.push({
+          ...member,
+          totals: totalsFromQuarterRow(totalsByMember.get(member.id)),
+        });
+      });
     }
-
-    const totalsByMember = new Map(totals.map((t) => [t.member_id, t]));
-
-    const result = activeMembers.map((member) => {
-      const memberTotal = totalsByMember.get(member.id);
-      return {
-        ...member,
-        totals: memberTotal
-          ? {
-              lesson_english: memberTotal.quarter_lesson_english_total || 0,
-              lesson_luganda: memberTotal.quarter_lesson_luganda_total || 0,
-              morning_watch_english: memberTotal.quarter_morning_watch_english_total || 0,
-              morning_watch_luganda: memberTotal.quarter_morning_watch_luganda_total || 0,
-              offering: memberTotal.quarter_offering_total || 0,
-              adult_lesson_english: memberTotal.quarter_adult_lesson_english_total || 0,
-              adult_lesson_luganda: memberTotal.quarter_adult_lesson_luganda_total || 0,
-              quarter_grand_total: memberTotal.quarter_grand_total || 0,
-              year_grand_total: memberTotal.year_grand_total || 0,
-              weeks_paid: memberTotal.weeks_paid || 0,
-            }
-          : {
-              lesson_english: 0,
-              lesson_luganda: 0,
-              morning_watch_english: 0,
-              morning_watch_luganda: 0,
-              offering: 0,
-              adult_lesson_english: 0,
-              adult_lesson_luganda: 0,
-              quarter_grand_total: 0,
-              year_grand_total: 0,
-              weeks_paid: 0,
-            },
-      };
-    });
 
     res.json({
       success: true,
@@ -254,6 +316,8 @@ const getClassPaymentTotals = async (req, res) => {
 const getQuarterClassPaymentSummary = async (req, res) => {
   try {
     const { quarterId } = req.params;
+    const { week_number } = req.query;
+    const weekNumber = week_number && week_number !== 'all' ? parseInt(week_number, 10) : null;
 
     if (!quarterId) {
       return res.status(400).json({
@@ -278,22 +342,41 @@ const getQuarterClassPaymentSummary = async (req, res) => {
       return res.json({ success: true, data: [], count: 0 });
     }
 
-    const [{ data: members, error: membersError }, { data: totals, error: totalsError }] = await Promise.all([
-      supabase
-        .from('class_members')
-        .select('id, class_id, is_active')
-        .in('class_id', classIds),
-      supabase
-        .from('member_payment_totals')
-        .select('*')
-        .eq('quarter_id', quarterId),
+    const memberQuery = supabase
+      .from('class_members')
+      .select('id, class_id, is_active')
+      .in('class_id', classIds);
+
+    const paymentQuery = weekNumber
+      ? supabase
+          .from('member_payment_history')
+          .select('*')
+          .eq('quarter_id', quarterId)
+          .eq('week_number', weekNumber)
+      : supabase
+          .from('member_payment_totals')
+          .select('*')
+          .eq('quarter_id', quarterId);
+
+    const [{ data: members, error: membersError }, { data: paymentRows, error: paymentError }] = await Promise.all([
+      memberQuery,
+      paymentQuery,
     ]);
 
     if (membersError) throw membersError;
-    if (totalsError) throw totalsError;
+    if (paymentError) throw paymentError;
 
     const activeMembers = (members || []).filter((m) => m.is_active !== false);
-    const totalsByMember = new Map((totals || []).map((t) => [t.member_id, t]));
+    const totalsByMember = new Map();
+
+    (paymentRows || []).forEach((row) => {
+      const memberId = row.member_id;
+      totalsByMember.set(
+        memberId,
+        weekNumber ? totalsFromHistory(row) : totalsFromQuarterRow(row)
+      );
+    });
+
     const membersByClass = new Map();
 
     activeMembers.forEach((member) => {
@@ -313,11 +396,11 @@ const getQuarterClassPaymentSummary = async (req, res) => {
       classMembers.forEach((member) => {
         const t = totalsByMember.get(member.id);
         if (!t) return;
-        lessonEnglish += t.quarter_lesson_english_total || 0;
-        lessonLuganda += t.quarter_lesson_luganda_total || 0;
-        mwEnglish += t.quarter_morning_watch_english_total || 0;
-        mwLuganda += t.quarter_morning_watch_luganda_total || 0;
-        offering += t.quarter_offering_total || 0;
+        lessonEnglish += t.lesson_english || 0;
+        lessonLuganda += t.lesson_luganda || 0;
+        mwEnglish += t.morning_watch_english || 0;
+        mwLuganda += t.morning_watch_luganda || 0;
+        offering += t.offering || 0;
         if ((t.quarter_grand_total || 0) > 0) membersWithPayments += 1;
       });
 

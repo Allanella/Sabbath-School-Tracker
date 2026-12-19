@@ -36,7 +36,7 @@ const PaymentManagement = () => {
     } else if (selectedClass) {
       loadPaymentData();
     }
-  }, [selectedClass, selectedQuarter]);
+  }, [selectedClass, selectedQuarter, selectedWeek]);
 
   const loadQuarters = async () => {
     try {
@@ -73,7 +73,7 @@ const PaymentManagement = () => {
     try {
       setLoading(true);
       setError('');
-      const summaryResponse = await paymentService.getQuarterClassPaymentSummary(selectedQuarter);
+      const summaryResponse = await paymentService.getQuarterClassPaymentSummary(selectedQuarter, selectedWeek);
       const summary = Array.isArray(summaryResponse)
         ? summaryResponse
         : (summaryResponse.data || []);
@@ -91,7 +91,7 @@ const PaymentManagement = () => {
       setLoading(true);
       setError('');
 
-      const totalsResponse = await paymentService.getClassPaymentTotals(selectedClass, selectedQuarter);
+      const totalsResponse = await paymentService.getClassPaymentTotals(selectedClass, selectedQuarter, selectedWeek);
       const totalsData = Array.isArray(totalsResponse)
         ? totalsResponse
         : (totalsResponse.data || []);
@@ -133,6 +133,8 @@ const PaymentManagement = () => {
   const allClassesLessonLuganda = allClassesSummary.reduce((sum, c) => sum + c.lessonLuganda, 0);
   const allClassesMwEnglish = allClassesSummary.reduce((sum, c) => sum + c.mwEnglish, 0);
   const allClassesMwLuganda = allClassesSummary.reduce((sum, c) => sum + c.mwLuganda, 0);
+  const isWeekView = selectedWeek !== 'all';
+  const weekLabel = isWeekView ? `Week ${selectedWeek}` : 'All Weeks';
 
   const exportToCSV = () => {
     if (selectedClass === 'all') {
@@ -148,7 +150,7 @@ const PaymentManagement = () => {
       a.download = `all-classes-payments.csv`;
       a.click();
     } else {
-      const headers = ['Member Name', 'Lesson (EN)', 'Lesson (LG)', 'MW (EN)', 'MW (LG)', 'Offering', 'Quarter Total', 'Weeks Paid'];
+      const headers = ['Member Name', 'Lesson (EN)', 'Lesson (LG)', 'MW (EN)', 'MW (LG)', 'Offering', isWeekView ? 'Week Total' : 'Quarter Total', isWeekView ? 'Paid' : 'Weeks Paid'];
       const rows = paymentTotals.map(m => {
         const t = m.totals || {};
         return [m.member_name, t.lesson_english || 0, t.lesson_luganda || 0, t.morning_watch_english || 0, t.morning_watch_luganda || 0, t.offering || 0, t.quarter_grand_total || 0, t.weeks_paid || 0];
@@ -267,7 +269,7 @@ const PaymentManagement = () => {
               {/* All Classes Table */}
               <div className="bg-white rounded-lg shadow-md overflow-hidden">
                 <div className="px-6 py-4 border-b border-gray-200 flex items-center justify-between">
-                  <h2 className="text-xl font-semibold text-gray-900">All Classes Payment Summary</h2>
+                  <h2 className="text-xl font-semibold text-gray-900">All Classes Payment Summary — {weekLabel}</h2>
                   <span className="text-sm text-gray-500">{allClassesSummary.length} classes</span>
                 </div>
                 <div className="overflow-x-auto">
@@ -368,7 +370,7 @@ const PaymentManagement = () => {
               <div className="bg-white rounded-lg shadow-md overflow-hidden">
                 <div className="px-6 py-4 border-b border-gray-200 flex items-center justify-between">
                   <h2 className="text-xl font-semibold text-gray-900">
-                    Payment Details — {classes.find(c => c.id === selectedClass)?.class_name}
+                    Payment Details — {classes.find(c => c.id === selectedClass)?.class_name} ({weekLabel})
                   </h2>
                   <div className="flex items-center space-x-3">
                     <span className="text-sm text-gray-600">{paymentTotals.length} members</span>
@@ -391,8 +393,8 @@ const PaymentManagement = () => {
                           <th className="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">MW (EN)</th>
                           <th className="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">MW (LG)</th>
                           <th className="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Offering</th>
-                          <th className="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Quarter Total</th>
-                          <th className="px-6 py-3 text-center text-xs font-medium text-gray-500 uppercase">Weeks Paid</th>
+                          <th className="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">{isWeekView ? 'Week Total' : 'Quarter Total'}</th>
+                          <th className="px-6 py-3 text-center text-xs font-medium text-gray-500 uppercase">{isWeekView ? 'Paid' : 'Weeks Paid'}</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-gray-200">
@@ -411,7 +413,7 @@ const PaymentManagement = () => {
                               </td>
                               <td className="px-6 py-4 text-center">
                                 <span className="px-2 py-1 bg-blue-100 text-blue-800 text-xs font-medium rounded-full">
-                                  {totals.weeks_paid || 0}/13
+                                  {isWeekView ? ((totals.weeks_paid || 0) > 0 ? 'Yes' : 'No') : `${totals.weeks_paid || 0}/13`}
                                 </span>
                               </td>
                             </tr>
