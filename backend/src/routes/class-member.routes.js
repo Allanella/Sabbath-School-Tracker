@@ -6,6 +6,9 @@ const checkRole = require('../middleware/roleCheck');
 
 router.use(authenticate);
 
+// Case-insensitive member name check across the quarter
+router.get('/quarter/:quarter_id/check', classMemberController.checkNameInQuarter);
+
 // Member totals per class for a quarter
 router.get('/quarter/:quarter_id/summary', classMemberController.getQuarterSummary);
 

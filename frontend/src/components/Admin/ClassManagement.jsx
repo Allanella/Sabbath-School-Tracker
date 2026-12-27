@@ -197,11 +197,26 @@ const ClassManagement = () => {
 
     try {
       const memberName = normalizeMemberName(newMemberName);
-      const existingMember = classMembers.find((member) => memberNamesMatch(member.member_name, memberName));
-      if (existingMember) {
-        setError(duplicateInClassMessage(existingMember.member_name, memberName));
-        setLoading(false);
-        return;
+      const quarterId = localStorage.getItem('selectedQuarterId') || '';
+      if (quarterId) {
+        const checkResponse = await classMemberService.checkNameInQuarter(
+          quarterId,
+          memberName,
+          selectedClassForMembers
+        );
+        const check = checkResponse?.blocked !== undefined ? checkResponse : checkResponse?.data;
+        if (check?.blocked) {
+          setError(check.message || 'This member is already in another class.');
+          setLoading(false);
+          return;
+        }
+      } else {
+        const existingMember = classMembers.find((member) => memberNamesMatch(member.member_name, memberName));
+        if (existingMember) {
+          setError(duplicateInClassMessage(existingMember.member_name, memberName));
+          setLoading(false);
+          return;
+        }
       }
       await classMemberService.create({
         class_id: selectedClassForMembers,

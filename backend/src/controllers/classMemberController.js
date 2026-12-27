@@ -5,10 +5,126 @@ const {
   uniqueActiveMembers,
   deactivateDuplicateMembers,
   findActiveMemberByName,
+  findActiveMemberByNameInList,
+  collectQuarterWideDuplicateIds,
   duplicateInClassMessage,
+  duplicateInQuarterMessage,
 } = require('../utils/memberNameUtils');
 
+const loadQuarterMemberContext = async (quarterId) => {
+  const { data: quarterClasses, error: classError } = await supabase
+    .from('classes')
+    .select('id, class_name, teacher_name, quarter_id')
+    .eq('quarter_id', quarterId)
+    .is('deleted_at', null);
+
+  if (classError) throw classError;
+
+  const classIds = (quarterClasses || []).map((cls) => cls.id);
+  const classById = new Map((quarterClasses || []).map((cls) => [cls.id, cls]));
+
+  if (!classIds.length) {
+    return { quarterClasses: quarterClasses || [], classById, classIds, members: [] };
+  }
+
+  const { data: members, error: membersError } = await supabase
+    .from('class_members')
+    .select('id, class_id, member_name, is_active')
+    .in('class_id', classIds);
+
+  if (membersError) throw membersError;
+
+  let rows = members || [];
+  const quarterDuplicateIds = collectQuarterWideDuplicateIds(rows);
+  await deactivateDuplicateMembers(quarterDuplicateIds);
+
+  if (quarterDuplicateIds.length) {
+    const duplicateSet = new Set(quarterDuplicateIds);
+    rows = rows.map((member) => (
+      duplicateSet.has(member.id) ? { ...member, is_active: false } : member
+    ));
+  }
+
+  return { quarterClasses: quarterClasses || [], classById, classIds, members: rows };
+};
+
 const classMemberController = {
+  // Case-insensitive name check anywhere in the quarter
+  checkNameInQuarter: async (req, res, next) => {
+    try {
+      const { quarter_id } = req.params;
+      const member_name = normalizeName(req.query.member_name || req.query.name);
+      const class_id = req.query.class_id || null;
+      const exclude_member_id = req.query.exclude_member_id || null;
+
+      if (!member_name) {
+        return res.status(400).json({
+          success: false,
+          message: 'member_name is required',
+        });
+      }
+
+      const { classById, members } = await loadQuarterMemberContext(quarter_id);
+
+      const activeInSameClass = class_id
+        ? members.find((m) => m.is_active !== false
+          && m.class_id === class_id
+          && namesMatch(m.member_name, member_name)
+          && m.id !== exclude_member_id)
+        : null;
+
+      if (activeInSameClass) {
+        return res.json({
+          success: true,
+          data: {
+            blocked: true,
+            reason: 'same_class',
+            member_name: activeInSameClass.member_name,
+            class_id: activeInSameClass.class_id,
+            class_name: classById.get(activeInSameClass.class_id)?.class_name || '',
+            message: duplicateInClassMessage(activeInSameClass.member_name, member_name),
+          },
+        });
+      }
+
+      const activeInOtherClass = findActiveMemberByNameInList(members, member_name, {
+        excludeMemberId: exclude_member_id,
+        excludeClassId: class_id,
+      });
+
+      if (activeInOtherClass) {
+        const cls = classById.get(activeInOtherClass.class_id);
+        return res.json({
+          success: true,
+          data: {
+            blocked: true,
+            reason: 'other_class',
+            member_name: activeInOtherClass.member_name,
+            class_id: activeInOtherClass.class_id,
+            class_name: cls?.class_name || '',
+            teacher_name: cls?.teacher_name || '',
+            message: duplicateInQuarterMessage(
+              activeInOtherClass.member_name,
+              cls?.class_name || 'another class',
+              cls?.teacher_name || ''
+            ),
+          },
+        });
+      }
+
+      return res.json({
+        success: true,
+        data: {
+          blocked: false,
+          message: 'Name is available in this quarter',
+        },
+      });
+    } catch (error) {
+      console.error('Error in checkNameInQuarter:', error);
+      next(error);
+    }
+  },
+
   // Member counts per class and total for a quarter
   getQuarterSummary: async (req, res, next) => {
     try {
@@ -22,6 +138,15 @@ const classMemberController = {
         .order('class_name');
 
       if (classError) throw classError;
+
+      const classIds = (classes || []).map((cls) => cls.id);
+      if (classIds.length > 0) {
+        const { data: allMembers } = await supabase
+          .from('class_members')
+          .select('id, class_id, member_name, is_active')
+          .in('class_id', classIds);
+        await deactivateDuplicateMembers(collectQuarterWideDuplicateIds(allMembers));
+      }
 
       const classSummaries = [];
       let totalMembers = 0;
@@ -115,46 +240,6 @@ const classMemberController = {
         });
       }
 
-      let matches = [];
-      if (targetClass.quarter_id) {
-        const { data: quarterClasses, error: quarterClassError } = await supabase
-          .from('classes')
-          .select('id, class_name, teacher_name, quarter_id')
-          .eq('quarter_id', targetClass.quarter_id)
-          .is('deleted_at', null);
-
-        if (quarterClassError) {
-          console.error('Error loading quarter classes for duplicate check:', quarterClassError);
-        }
-
-        const classIds = (quarterClasses || []).map((cls) => cls.id);
-        const classById = new Map((quarterClasses || []).map((cls) => [cls.id, cls]));
-
-        if (classIds.length > 0) {
-          const { data: existingMembers, error: checkError } = await supabase
-            .from('class_members')
-            .select('id, class_id, member_name, is_active')
-            .in('class_id', classIds);
-
-          if (checkError) {
-            console.error('Error checking existing member:', checkError);
-          } else {
-            matches = (existingMembers || [])
-              .filter((member) => namesMatch(member.member_name, member_name))
-              .map((member) => ({
-                ...member,
-                class: classById.get(member.class_id) || null,
-              }));
-          }
-        }
-      } else {
-        const { data: sameClassRows } = await supabase
-          .from('class_members')
-          .select('id, class_id, member_name, is_active')
-          .eq('class_id', class_id);
-        matches = (sameClassRows || []).filter((member) => namesMatch(member.member_name, member_name));
-      }
-
       const { data: sameClassRows } = await supabase
         .from('class_members')
         .select('id, class_id, member_name, is_active')
@@ -171,7 +256,32 @@ const classMemberController = {
         });
       }
 
-      const inactiveInClass = (matches.length ? matches : (sameClassRows || [])).find(
+      let quarterMembers = [];
+      let classById = new Map();
+
+      if (targetClass.quarter_id) {
+        const quarterContext = await loadQuarterMemberContext(targetClass.quarter_id);
+        quarterMembers = quarterContext.members;
+        classById = quarterContext.classById;
+      }
+
+      const activeInOtherClass = targetClass.quarter_id
+        ? findActiveMemberByNameInList(quarterMembers, member_name, { excludeClassId: class_id })
+        : null;
+
+      if (activeInOtherClass) {
+        const cls = classById.get(activeInOtherClass.class_id);
+        return res.status(400).json({
+          success: false,
+          message: duplicateInQuarterMessage(
+            activeInOtherClass.member_name,
+            cls?.class_name || 'another class',
+            cls?.teacher_name || ''
+          ),
+        });
+      }
+
+      const inactiveInClass = (sameClassRows || []).find(
         (m) => m.class_id === class_id && m.is_active === false && namesMatch(m.member_name, member_name)
       );
       if (inactiveInClass) {
@@ -188,20 +298,6 @@ const classMemberController = {
           success: true,
           message: 'Member restored to class',
           data: restored,
-        });
-      }
-
-      const activeMatch = matches.find((m) => m.is_active !== false && m.class_id !== class_id);
-      if (activeMatch) {
-        const className = activeMatch.class?.class_name || 'another class';
-        const teacherName = activeMatch.class?.teacher_name || '';
-        const errorMsg = teacherName
-          ? `"${activeMatch.member_name}" is already a member of ${className} (Teacher: ${teacherName}) this quarter. Names match regardless of capital letters.`
-          : `"${activeMatch.member_name}" is already a member of ${className} this quarter. Names match regardless of capital letters.`;
-
-        return res.status(400).json({
-          success: false,
-          message: errorMsg,
         });
       }
 
@@ -314,16 +410,21 @@ const classMemberController = {
           }
         }
 
-        if (existing) {
-          const className = existing.class?.class_name || 'another class';
-          const teacherName = existing.class?.teacher_name || '';
-          const errorMsg = teacherName
-            ? `"${member_name}" is already a member of ${className} (Teacher: ${teacherName}) this quarter`
-            : `"${member_name}" is already a member of ${className} this quarter`;
-
+        if (existing && existing.class_id !== currentMember.class_id) {
           return res.status(400).json({
             success: false,
-            message: errorMsg,
+            message: duplicateInQuarterMessage(
+              existing.member_name,
+              existing.class?.class_name || 'another class',
+              existing.class?.teacher_name || ''
+            ),
+          });
+        }
+
+        if (existing && existing.class_id === currentMember.class_id) {
+          return res.status(400).json({
+            success: false,
+            message: duplicateInClassMessage(existing.member_name, member_name),
           });
         }
       }

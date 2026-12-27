@@ -354,7 +354,28 @@ const WeeklyDataEntry = () => {
     const editingId = editingMember?.id;
     const tempId = `temp-${Date.now()}`;
 
-    if (!isEdit) {
+    const currentQuarterId = quarterId || localStorage.getItem('selectedQuarterId');
+    if (!isEdit && currentQuarterId) {
+      try {
+        const checkResponse = await classMemberService.checkNameInQuarter(
+          currentQuarterId,
+          name,
+          selectedClass,
+          isEdit ? editingId : ''
+        );
+        const check = checkResponse?.blocked !== undefined ? checkResponse : checkResponse?.data;
+        if (check?.blocked) {
+          setMessage({ type: 'error', text: check.message || 'This member is already in another class.' });
+          return;
+        }
+      } catch {
+        const existingMember = members.find((member) => memberNamesMatch(member.member_name, name));
+        if (existingMember) {
+          setMessage({ type: 'error', text: duplicateInClassMessage(existingMember.member_name, name) });
+          return;
+        }
+      }
+    } else if (!isEdit) {
       const existingMember = members.find((member) => memberNamesMatch(member.member_name, name));
       if (existingMember) {
         setMessage({ type: 'error', text: duplicateInClassMessage(existingMember.member_name, name) });

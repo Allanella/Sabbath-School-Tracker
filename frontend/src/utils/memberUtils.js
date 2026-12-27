@@ -13,6 +13,13 @@ export const duplicateInClassMessage = (existingName, attemptedName) => {
   return `"${attempted}" is already in this class. Names with the same spelling count as one member.`;
 };
 
+export const duplicateInQuarterMessage = (existingName, className, teacherName = '') => {
+  const base = teacherName
+    ? `"${normalizeMemberName(existingName)}" is already registered in ${className} (Teacher: ${teacherName}) this quarter.`
+    : `"${normalizeMemberName(existingName)}" is already registered in ${className} this quarter.`;
+  return `${base} The same spelling cannot be added to another class, even with different capital letters.`;
+};
+
 /** One row per name within a class (case-insensitive, trimmed). */
 export const dedupeMembersByName = (members) => {
   const seen = new Set();

@@ -131,15 +131,30 @@ const ClassSetup = () => {
 
     const memberName = normalizeMemberName(memberForm.member_name);
     const existingMembers = selectedClass.members || selectedClass.ClassMembers || [];
-    const existingMember = existingMembers.find((member) => memberNamesMatch(member.member_name, memberName));
-    if (existingMember) {
-      setMessage({ type: 'error', text: duplicateInClassMessage(existingMember.member_name, memberName) });
-      return;
-    }
-
     try {
       setSubmitting(true);
       setMessage({ type: '', text: '' });
+
+      if (selectedQuarter?.id) {
+        const checkResponse = await classMemberService.checkNameInQuarter(
+          selectedQuarter.id,
+          memberName,
+          selectedClass.id
+        );
+        const check = checkResponse?.blocked !== undefined ? checkResponse : checkResponse?.data;
+        if (check?.blocked) {
+          setMessage({ type: 'error', text: check.message || 'This member is already in another class.' });
+          setSubmitting(false);
+          return;
+        }
+      } else {
+        const existingMember = existingMembers.find((member) => memberNamesMatch(member.member_name, memberName));
+        if (existingMember) {
+          setMessage({ type: 'error', text: duplicateInClassMessage(existingMember.member_name, memberName) });
+          setSubmitting(false);
+          return;
+        }
+      }
 
       await api.post('/class-members', {
         class_id: selectedClass.id,

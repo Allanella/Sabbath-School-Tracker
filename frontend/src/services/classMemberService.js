@@ -6,6 +6,14 @@ const classMemberService = {
     return response?.data ?? response;
   },
 
+  checkNameInQuarter: async (quarterId, memberName, classId = '', excludeMemberId = '') => {
+    const params = { member_name: memberName };
+    if (classId) params.class_id = classId;
+    if (excludeMemberId) params.exclude_member_id = excludeMemberId;
+    const response = await api.get(`/class-members/quarter/${quarterId}/check`, { params });
+    return response?.data ?? response;
+  },
+
   getByClass: async (classId, quarterId = '') => {
     const response = await api.get(`/class-members/class/${classId}`);
     return response?.data ?? response;

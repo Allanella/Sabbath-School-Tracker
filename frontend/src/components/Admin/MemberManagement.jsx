@@ -128,7 +128,24 @@ const MemberManagement = () => {
     const isEdit = !!editingMember;
     const editingId = editingMember?.id;
 
-    if (!isEdit && String(targetClassId) === String(selectedClass)) {
+    const quarterId = localStorage.getItem('selectedQuarterId') || '';
+    if (quarterId) {
+      try {
+        const checkResponse = await classMemberService.checkNameInQuarter(
+          quarterId,
+          name,
+          targetClassId,
+          isEdit ? editingId : ''
+        );
+        const check = checkResponse?.blocked !== undefined ? checkResponse : checkResponse?.data;
+        if (check?.blocked) {
+          showToast('error', check.message || 'This member name is already used in this quarter.');
+          return;
+        }
+      } catch {
+        // Server check unavailable — create endpoint still validates
+      }
+    } else if (!isEdit && String(targetClassId) === String(selectedClass)) {
       const existingMember = members.find((member) => memberNamesMatch(member.member_name, name));
       if (existingMember) {
         showToast('error', duplicateInClassMessage(existingMember.member_name, name));
@@ -328,7 +345,7 @@ const MemberManagement = () => {
             </div>
           )}
           <p className="text-xs text-indigo-700">
-            Each name is counted once per class. JANE DOE and jane doe are treated as the same member.
+            Each name is counted once per quarter. JANE DOE and jane doe are the same member and cannot be in two classes.
           </p>
         </div>
       )}
