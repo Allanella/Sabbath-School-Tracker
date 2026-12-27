@@ -5,6 +5,7 @@ import classMemberService from '../../services/classMemberService';
 import weeklyDataService from '../../services/WeeklyDataService';
 import paymentService from '../../services/paymentService';
 import offlineStorage from '../../utils/offlineStorage';
+import { dedupeMembersByName, duplicateInClassMessage, memberNamesMatch, normalizeMemberName } from '../../utils/memberUtils';
 import {
   Save,
   AlertCircle,
@@ -174,7 +175,7 @@ const WeeklyDataEntry = () => {
       const currentQuarterId = quarterId || localStorage.getItem('selectedQuarterId');
       const response = await classMemberService.getByClass(selectedClass, currentQuarterId);
       const membersData = Array.isArray(response) ? response : response?.data || [];
-      setMembers(Array.isArray(membersData) ? membersData : []);
+      setMembers(dedupeMembersByName(Array.isArray(membersData) ? membersData : []));
     } catch (error) {
       console.error('Failed to load members:', error);
       setMembers([]);
@@ -348,17 +349,15 @@ const WeeklyDataEntry = () => {
         return;
       }
     }
-    const name = newMemberName.trim().replace(/\s+/g, ' ');
+    const name = normalizeMemberName(newMemberName);
     const isEdit = !!editingMember;
     const editingId = editingMember?.id;
     const tempId = `temp-${Date.now()}`;
 
     if (!isEdit) {
-      const alreadyExists = members.some(
-        (member) => String(member.member_name || '').trim().replace(/\s+/g, ' ').toLowerCase() === name.toLowerCase()
-      );
-      if (alreadyExists) {
-        setMessage({ type: 'error', text: `"${name}" is already in this class.` });
+      const existingMember = members.find((member) => memberNamesMatch(member.member_name, name));
+      if (existingMember) {
+        setMessage({ type: 'error', text: duplicateInClassMessage(existingMember.member_name, name) });
         return;
       }
     }

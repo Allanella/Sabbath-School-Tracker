@@ -4,7 +4,7 @@ import api from '../../services/api'; // Adjust path based on your project struc
 import classService from '../../services/classService';
 import classMemberService from '../../services/classMemberService';
 import quarterService from '../../services/quarterService';
-import { dedupeMembersByName, normalizeMemberName } from '../../utils/memberUtils';
+import { dedupeMembersByName, duplicateInClassMessage, memberNamesMatch, normalizeMemberName } from '../../utils/memberUtils';
 
 const ClassSetup = () => {
   const [quarters, setQuarters] = useState([]);
@@ -131,11 +131,9 @@ const ClassSetup = () => {
 
     const memberName = normalizeMemberName(memberForm.member_name);
     const existingMembers = selectedClass.members || selectedClass.ClassMembers || [];
-    const alreadyExists = existingMembers.some(
-      (member) => normalizeMemberName(member.member_name).toLowerCase() === memberName.toLowerCase()
-    );
-    if (alreadyExists) {
-      setMessage({ type: 'error', text: `"${memberName}" is already in this class.` });
+    const existingMember = existingMembers.find((member) => memberNamesMatch(member.member_name, memberName));
+    if (existingMember) {
+      setMessage({ type: 'error', text: duplicateInClassMessage(existingMember.member_name, memberName) });
       return;
     }
 

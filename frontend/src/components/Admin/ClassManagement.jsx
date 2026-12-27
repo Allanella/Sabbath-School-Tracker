@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import classService from '../../services/classService';
 import classMemberService from '../../services/classMemberService';
 import quarterService from '../../services/quarterService';
-import { dedupeMembersByName, normalizeMemberName } from '../../utils/memberUtils';
+import { dedupeMembersByName, duplicateInClassMessage, memberNamesMatch, normalizeMemberName } from '../../utils/memberUtils';
 import { Plus, Trash2, Edit2, Users, Save, X, AlertCircle, CheckCircle } from 'lucide-react';
 
 const ClassManagement = () => {
@@ -197,11 +197,9 @@ const ClassManagement = () => {
 
     try {
       const memberName = normalizeMemberName(newMemberName);
-      const alreadyExists = classMembers.some(
-        (member) => normalizeMemberName(member.member_name).toLowerCase() === memberName.toLowerCase()
-      );
-      if (alreadyExists) {
-        setError(`"${memberName}" is already in this class`);
+      const existingMember = classMembers.find((member) => memberNamesMatch(member.member_name, memberName));
+      if (existingMember) {
+        setError(duplicateInClassMessage(existingMember.member_name, memberName));
         setLoading(false);
         return;
       }

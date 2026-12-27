@@ -1,40 +1,12 @@
 const supabase = require('../config/database');
-
-const normalizeName = (name) => String(name || '').trim().replace(/\s+/g, ' ');
-const namesMatch = (a, b) => normalizeName(a).toLowerCase() === normalizeName(b).toLowerCase();
-
-const uniqueActiveMembers = (rows) => {
-  const seen = new Map();
-  const duplicateIds = [];
-
-  for (const member of rows || []) {
-    if (member.is_active === false) continue;
-    const key = normalizeName(member.member_name).toLowerCase();
-    if (!key) continue;
-    if (!seen.has(key)) {
-      seen.set(key, member);
-    } else {
-      duplicateIds.push(member.id);
-    }
-  }
-
-  const unique = Array.from(seen.values()).sort((a, b) =>
-    normalizeName(a.member_name).localeCompare(normalizeName(b.member_name))
-  );
-
-  return { unique, duplicateIds };
-};
-
-const deactivateDuplicateMembers = async (duplicateIds) => {
-  if (!duplicateIds.length) return;
-  const { error } = await supabase
-    .from('class_members')
-    .update({ is_active: false })
-    .in('id', duplicateIds);
-  if (error) {
-    console.error('Failed to deactivate duplicate class members:', error);
-  }
-};
+const {
+  normalizeName,
+  namesMatch,
+  uniqueActiveMembers,
+  deactivateDuplicateMembers,
+  findActiveMemberByName,
+  duplicateInClassMessage,
+} = require('../utils/memberNameUtils');
 
 const classMemberController = {
   // Member counts per class and total for a quarter
@@ -183,13 +155,29 @@ const classMemberController = {
         matches = (sameClassRows || []).filter((member) => namesMatch(member.member_name, member_name));
       }
 
-      const inactiveInClass = matches.find(
-        (m) => m.class_id === class_id && m.is_active === false
+      const { data: sameClassRows } = await supabase
+        .from('class_members')
+        .select('id, class_id, member_name, is_active')
+        .eq('class_id', class_id);
+
+      const { duplicateIds: duplicateInClass } = uniqueActiveMembers(sameClassRows);
+      await deactivateDuplicateMembers(duplicateInClass);
+
+      const existingInClass = findActiveMemberByName(sameClassRows, member_name);
+      if (existingInClass) {
+        return res.status(400).json({
+          success: false,
+          message: duplicateInClassMessage(existingInClass.member_name, member_name),
+        });
+      }
+
+      const inactiveInClass = (matches.length ? matches : (sameClassRows || [])).find(
+        (m) => m.class_id === class_id && m.is_active === false && namesMatch(m.member_name, member_name)
       );
       if (inactiveInClass) {
         const { data: restored, error: restoreError } = await supabase
           .from('class_members')
-          .update({ is_active: true, member_name })
+          .update({ is_active: true, member_name: inactiveInClass.member_name || member_name })
           .eq('id', inactiveInClass.id)
           .select()
           .single();
@@ -203,20 +191,13 @@ const classMemberController = {
         });
       }
 
-      const activeMatch = matches.find((m) => m.is_active !== false);
+      const activeMatch = matches.find((m) => m.is_active !== false && m.class_id !== class_id);
       if (activeMatch) {
-        if (activeMatch.class_id === class_id) {
-          return res.status(400).json({
-            success: false,
-            message: `"${member_name}" is already in this class`,
-          });
-        }
-
         const className = activeMatch.class?.class_name || 'another class';
         const teacherName = activeMatch.class?.teacher_name || '';
         const errorMsg = teacherName
-          ? `"${member_name}" is already a member of ${className} (Teacher: ${teacherName}) this quarter`
-          : `"${member_name}" is already a member of ${className} this quarter`;
+          ? `"${activeMatch.member_name}" is already a member of ${className} (Teacher: ${teacherName}) this quarter. Names match regardless of capital letters.`
+          : `"${activeMatch.member_name}" is already a member of ${className} this quarter. Names match regardless of capital letters.`;
 
         return res.status(400).json({
           success: false,
@@ -237,7 +218,7 @@ const classMemberController = {
         if (error.code === '23505') {
           return res.status(400).json({
             success: false,
-            message: `"${member_name}" already exists in this class`,
+            message: duplicateInClassMessage(member_name, member_name),
           });
         }
 
@@ -299,7 +280,7 @@ const classMemberController = {
       if (sameClass) {
         return res.status(400).json({
           success: false,
-          message: `"${member_name}" is already in this class`,
+          message: duplicateInClassMessage(sameClass.member_name, member_name),
         });
       }
 
@@ -360,7 +341,7 @@ const classMemberController = {
         if (error.code === '23505') {
           return res.status(400).json({
             success: false,
-            message: `"${member_name}" already exists in this class`,
+            message: duplicateInClassMessage(member_name, member_name),
           });
         }
         throw error;

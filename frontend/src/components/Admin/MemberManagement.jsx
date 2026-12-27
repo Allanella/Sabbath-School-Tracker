@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import api from '../../services/api';
 import classMemberService from '../../services/classMemberService';
-import { dedupeMembersByName, normalizeMemberName } from '../../utils/memberUtils';
+import { dedupeMembersByName, duplicateInClassMessage, memberNamesMatch, normalizeMemberName } from '../../utils/memberUtils';
 import { Plus, Edit2, Trash2, X, Users, Search, CheckCircle, AlertCircle, UserPlus } from 'lucide-react';
 
 const MemberManagement = () => {
@@ -129,11 +129,9 @@ const MemberManagement = () => {
     const editingId = editingMember?.id;
 
     if (!isEdit && String(targetClassId) === String(selectedClass)) {
-      const alreadyExists = members.some(
-        (member) => normalizeMemberName(member.member_name).toLowerCase() === name.toLowerCase()
-      );
-      if (alreadyExists) {
-        showToast('error', `"${name}" is already in this class`);
+      const existingMember = members.find((member) => memberNamesMatch(member.member_name, name));
+      if (existingMember) {
+        showToast('error', duplicateInClassMessage(existingMember.member_name, name));
         return;
       }
     }
@@ -330,7 +328,7 @@ const MemberManagement = () => {
             </div>
           )}
           <p className="text-xs text-indigo-700">
-            Each name is counted once per class. Duplicate names in the same class are blocked on add and cleaned up when lists load.
+            Each name is counted once per class. JANE DOE and jane doe are treated as the same member.
           </p>
         </div>
       )}

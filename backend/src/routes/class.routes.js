@@ -3,6 +3,10 @@ const router = express.Router();
 const classController = require('../controllers/classController');
 const authenticate = require('../middleware/auth');
 const supabase = require('../config/database');
+const {
+  uniqueActiveMembers,
+  deactivateDuplicateMembers,
+} = require('../utils/memberNameUtils');
 
 // Search classes (MUST be before /:id routes)
 router.get('/search', authenticate, classController.search);
@@ -35,7 +39,7 @@ router.get('/:id/members', authenticate, async (req, res) => {
       .from('class_members')
       .select('*, classes!inner(id, class_name, quarter_id)')
       .eq('class_id', id)
-      .eq('is_active', true)
+      .or('is_active.eq.true,is_active.is.null')
       .order('member_name');
 
     // Filter via the joined classes table since quarter_id does not exist on class_members
@@ -47,9 +51,12 @@ router.get('/:id/members', authenticate, async (req, res) => {
 
     if (error) throw error;
 
+    const { unique, duplicateIds } = uniqueActiveMembers(data);
+    await deactivateDuplicateMembers(duplicateIds);
+
     res.json({
       success: true,
-      data: data || []
+      data: unique
     });
   } catch (error) {
     console.error('Error fetching class members:', error);
