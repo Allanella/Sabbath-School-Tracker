@@ -345,7 +345,7 @@ const MemberManagement = () => {
             </div>
           )}
           <p className="text-xs text-indigo-700">
-            Each name is counted once per quarter. JANE DOE and jane doe are the same member and cannot be in two classes.
+            Each person is counted once per quarter. John Doe and Doe John are treated as the same member (word order and capitals do not matter).
           </p>
         </div>
       )}

@@ -2,9 +2,14 @@ const supabase = require('../config/database');
 
 const normalizeName = (name) => String(name || '').trim().replace(/\s+/g, ' ');
 
-const nameKey = (name) => normalizeName(name).toLowerCase();
+/** Case-insensitive; "John Doe" and "Doe John" share the same key. */
+const nameKey = (name) => {
+  const parts = normalizeName(name).toLowerCase().split(' ').filter(Boolean);
+  if (!parts.length) return '';
+  return parts.sort().join(' ');
+};
 
-const namesMatch = (a, b) => nameKey(a) === nameKey(b);
+const namesMatch = (a, b) => nameKey(a) === nameKey(b) && nameKey(a) !== '';
 
 const uniqueActiveMembers = (rows) => {
   const seen = new Map();
@@ -77,14 +82,20 @@ const collectQuarterWideDuplicateIds = (rows) => {
   return duplicateIds;
 };
 
-const duplicateInClassMessage = (existingName, attemptedName) =>
-  `This member is already in this class as "${existingName}". Spelling is the same; capital letters do not create a new member.`;
+const duplicateInClassMessage = (existingName, attemptedName) => {
+  const existing = normalizeName(existingName);
+  const attempted = normalizeName(attemptedName);
+  if (namesMatch(existingName, attemptedName) && existing !== attempted) {
+    return `This member is already in this class as "${existing}". The same name in a different order or with different capital letters is still one person.`;
+  }
+  return `This member is already in this class as "${existing}". Same spelling counts as one member (any word order or capitals).`;
+};
 
 const duplicateInQuarterMessage = (existingName, className, teacherName = '') => {
   const base = teacherName
-    ? `"${existingName}" is already registered in ${className} (Teacher: ${teacherName}) this quarter.`
-    : `"${existingName}" is already registered in ${className} this quarter.`;
-  return `${base} The same spelling cannot be added to another class, even with different capital letters.`;
+    ? `"${normalizeName(existingName)}" is already registered in ${className} (Teacher: ${teacherName}) this quarter.`
+    : `"${normalizeName(existingName)}" is already registered in ${className} this quarter.`;
+  return `${base} The same person cannot be added again in another class (word order and capital letters do not matter).`;
 };
 
 module.exports = {

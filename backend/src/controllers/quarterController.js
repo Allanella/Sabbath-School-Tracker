@@ -1,4 +1,5 @@
 const supabase = require('../config/database');
+const { nameKey: memberNameKey } = require('../utils/memberNameUtils');
 
 const normalizeName = (value) => String(value || '').trim().toLowerCase();
 
@@ -70,9 +71,15 @@ const copyQuarterClassesAndMembers = async (sourceQuarterId, targetQuarterId) =>
       .select('member_name')
       .eq('class_id', targetClass.id);
 
-    const existingNames = new Set((existingMembers || []).map((m) => normalizeName(m.member_name)));
+    const existingKeys = new Set((existingMembers || []).map((m) => memberNameKey(m.member_name)));
+    const seenSourceKeys = new Set();
     const membersToInsert = (sourceMembers || [])
-      .filter((member) => member.member_name && !existingNames.has(normalizeName(member.member_name)))
+      .filter((member) => {
+        const key = memberNameKey(member.member_name);
+        if (!key || existingKeys.has(key) || seenSourceKeys.has(key)) return false;
+        seenSourceKeys.add(key);
+        return true;
+      })
       .map((member) => ({
         class_id: targetClass.id,
         member_name: member.member_name,

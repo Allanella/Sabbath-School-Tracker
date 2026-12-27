@@ -1,23 +1,31 @@
 export const normalizeMemberName = (name) => String(name || '').trim().replace(/\s+/g, ' ');
 
-export const memberNameKey = (name) => normalizeMemberName(name).toLowerCase();
+/** Case-insensitive; "John Doe" and "Doe John" share the same key. */
+export const memberNameKey = (name) => {
+  const parts = normalizeMemberName(name).toLowerCase().split(' ').filter(Boolean);
+  if (!parts.length) return '';
+  return parts.sort().join(' ');
+};
 
-export const memberNamesMatch = (a, b) => memberNameKey(a) === memberNameKey(b);
+export const memberNamesMatch = (a, b) => {
+  const key = memberNameKey(a);
+  return key !== '' && key === memberNameKey(b);
+};
 
 export const duplicateInClassMessage = (existingName, attemptedName) => {
   const existing = normalizeMemberName(existingName);
   const attempted = normalizeMemberName(attemptedName);
   if (memberNamesMatch(existing, attempted) && existing !== attempted) {
-    return `This member is already in this class as "${existing}". Capital letters do not count as a different name.`;
+    return `This member is already in this class as "${existing}". The same name in a different order or with different capital letters is still one person.`;
   }
-  return `"${attempted}" is already in this class. Names with the same spelling count as one member.`;
+  return `"${attempted}" is already in this class. Same spelling counts as one member (any word order or capitals).`;
 };
 
 export const duplicateInQuarterMessage = (existingName, className, teacherName = '') => {
   const base = teacherName
     ? `"${normalizeMemberName(existingName)}" is already registered in ${className} (Teacher: ${teacherName}) this quarter.`
     : `"${normalizeMemberName(existingName)}" is already registered in ${className} this quarter.`;
-  return `${base} The same spelling cannot be added to another class, even with different capital letters.`;
+  return `${base} The same person cannot be added again in another class (word order and capital letters do not matter).`;
 };
 
 /** One row per name within a class (case-insensitive, trimmed). */

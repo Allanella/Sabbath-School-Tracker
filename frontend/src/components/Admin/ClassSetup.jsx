@@ -289,7 +289,7 @@ const ClassSetup = () => {
           <p className="text-sm text-gray-500">Manage Sabbath School classes and registered members</p>
           {classes.length > 0 && (
             <p className="text-sm font-semibold text-indigo-700 mt-2">
-              {totalMembersInQuarter} member{totalMembersInQuarter !== 1 ? 's' : ''} across {classes.length} class{classes.length !== 1 ? 'es' : ''} — one name per class
+              {totalMembersInQuarter} member{totalMembersInQuarter !== 1 ? 's' : ''} across {classes.length} class{classes.length !== 1 ? 'es' : ''} — one person per quarter (same spelling, any word order)
             </p>
           )}
         </div>
