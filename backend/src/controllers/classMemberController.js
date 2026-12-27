@@ -3,7 +3,92 @@ const supabase = require('../config/database');
 const normalizeName = (name) => String(name || '').trim().replace(/\s+/g, ' ');
 const namesMatch = (a, b) => normalizeName(a).toLowerCase() === normalizeName(b).toLowerCase();
 
+const uniqueActiveMembers = (rows) => {
+  const seen = new Map();
+  const duplicateIds = [];
+
+  for (const member of rows || []) {
+    if (member.is_active === false) continue;
+    const key = normalizeName(member.member_name).toLowerCase();
+    if (!key) continue;
+    if (!seen.has(key)) {
+      seen.set(key, member);
+    } else {
+      duplicateIds.push(member.id);
+    }
+  }
+
+  const unique = Array.from(seen.values()).sort((a, b) =>
+    normalizeName(a.member_name).localeCompare(normalizeName(b.member_name))
+  );
+
+  return { unique, duplicateIds };
+};
+
+const deactivateDuplicateMembers = async (duplicateIds) => {
+  if (!duplicateIds.length) return;
+  const { error } = await supabase
+    .from('class_members')
+    .update({ is_active: false })
+    .in('id', duplicateIds);
+  if (error) {
+    console.error('Failed to deactivate duplicate class members:', error);
+  }
+};
+
 const classMemberController = {
+  // Member counts per class and total for a quarter
+  getQuarterSummary: async (req, res, next) => {
+    try {
+      const { quarter_id } = req.params;
+
+      const { data: classes, error: classError } = await supabase
+        .from('classes')
+        .select('id, class_name')
+        .eq('quarter_id', quarter_id)
+        .is('deleted_at', null)
+        .order('class_name');
+
+      if (classError) throw classError;
+
+      const classSummaries = [];
+      let totalMembers = 0;
+
+      for (const cls of classes || []) {
+        const { data: members, error: membersError } = await supabase
+          .from('class_members')
+          .select('id, member_name, is_active')
+          .eq('class_id', cls.id)
+          .or('is_active.eq.true,is_active.is.null');
+
+        if (membersError) throw membersError;
+
+        const { unique, duplicateIds } = uniqueActiveMembers(members);
+        await deactivateDuplicateMembers(duplicateIds);
+
+        classSummaries.push({
+          class_id: cls.id,
+          class_name: cls.class_name,
+          member_count: unique.length,
+        });
+        totalMembers += unique.length;
+      }
+
+      res.json({
+        success: true,
+        data: {
+          quarter_id,
+          totalMembers,
+          classCount: classSummaries.length,
+          classes: classSummaries,
+        },
+      });
+    } catch (error) {
+      console.error('Error in getQuarterSummary:', error);
+      next(error);
+    }
+  },
+
   // Get all active members for a class
   getByClass: async (req, res, next) => {
     try {
@@ -18,14 +103,8 @@ const classMemberController = {
 
       if (error) throw error;
 
-      // Extra safety: unique by lowercased name within the class
-      const seen = new Set();
-      const unique = (data || []).filter((member) => {
-        const key = normalizeName(member.member_name).toLowerCase();
-        if (!key || seen.has(key)) return false;
-        seen.add(key);
-        return true;
-      });
+      const { unique, duplicateIds } = uniqueActiveMembers(data);
+      await deactivateDuplicateMembers(duplicateIds);
 
       res.json({
         success: true,

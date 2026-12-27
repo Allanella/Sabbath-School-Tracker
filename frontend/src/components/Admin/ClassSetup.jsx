@@ -4,6 +4,7 @@ import api from '../../services/api'; // Adjust path based on your project struc
 import classService from '../../services/classService';
 import classMemberService from '../../services/classMemberService';
 import quarterService from '../../services/quarterService';
+import { dedupeMembersByName, normalizeMemberName } from '../../utils/memberUtils';
 
 const ClassSetup = () => {
   const [quarters, setQuarters] = useState([]);
@@ -17,6 +18,8 @@ const ClassSetup = () => {
   const [showClassModal, setShowClassModal] = useState(false);
   const [showMemberModal, setShowMemberModal] = useState(false);
   const [selectedClass, setSelectedClass] = useState(null);
+  const [selectionByClass, setSelectionByClass] = useState({});
+  const [modalSelectedIds, setModalSelectedIds] = useState([]);
 
   // Form States
   const [classForm, setClassForm] = useState({ class_name: '', teacher_name: '' });
@@ -67,13 +70,7 @@ const ClassSetup = () => {
             const members = Array.isArray(membersRes)
               ? membersRes
               : (membersRes?.data?.data || membersRes?.data || []);
-            const seen = new Set();
-            const uniqueMembers = (Array.isArray(members) ? members : []).filter((member) => {
-              const key = String(member.member_name || '').trim().replace(/\s+/g, ' ').toLowerCase();
-              if (!key || seen.has(key) || member.is_active === false) return false;
-              seen.add(key);
-              return true;
-            });
+            const uniqueMembers = dedupeMembersByName(Array.isArray(members) ? members : []);
             return { ...cls, members: uniqueMembers };
           } catch (memberErr) {
             console.error(`Failed to load members for class ${cls.id}:`, memberErr);
@@ -132,10 +129,10 @@ const ClassSetup = () => {
     e.preventDefault();
     if (!memberForm.member_name.trim() || !selectedClass) return;
 
-    const memberName = memberForm.member_name.trim().replace(/\s+/g, ' ');
+    const memberName = normalizeMemberName(memberForm.member_name);
     const existingMembers = selectedClass.members || selectedClass.ClassMembers || [];
     const alreadyExists = existingMembers.some(
-      (member) => String(member.member_name || '').trim().replace(/\s+/g, ' ').toLowerCase() === memberName.toLowerCase()
+      (member) => normalizeMemberName(member.member_name).toLowerCase() === memberName.toLowerCase()
     );
     if (alreadyExists) {
       setMessage({ type: 'error', text: `"${memberName}" is already in this class.` });
@@ -183,6 +180,56 @@ const ClassSetup = () => {
     }
   };
 
+  const getClassSelection = (classId) => selectionByClass[classId] || [];
+
+  const toggleClassMemberSelection = (classId, memberId) => {
+    setSelectionByClass((prev) => {
+      const current = prev[classId] || [];
+      const next = current.includes(memberId)
+        ? current.filter((id) => id !== memberId)
+        : [...current, memberId];
+      return { ...prev, [classId]: next };
+    });
+  };
+
+  const toggleModalMemberSelection = (memberId) => {
+    setModalSelectedIds((prev) => (
+      prev.includes(memberId)
+        ? prev.filter((id) => id !== memberId)
+        : [...prev, memberId]
+    ));
+  };
+
+  const handleDeleteSelectedMembers = async (cls, memberIds) => {
+    if (!cls?.id || !memberIds.length) return;
+
+    if (!window.confirm(`Remove ${memberIds.length} selected member(s) from ${cls.class_name}? Payment history will be kept.`)) {
+      return;
+    }
+
+    try {
+      setSubmitting(true);
+      setMessage({ type: '', text: '' });
+      await classMemberService.deleteMany(memberIds);
+      setSelectionByClass((prev) => ({ ...prev, [cls.id]: [] }));
+      if (selectedClass?.id === cls.id) {
+        setModalSelectedIds([]);
+      }
+      setMessage({
+        type: 'success',
+        text: `Removed ${memberIds.length} selected member(s).`,
+      });
+      await loadClasses();
+    } catch (err) {
+      setMessage({
+        type: 'error',
+        text: err.response?.data?.message || 'Failed to remove selected members.',
+      });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const handleDeleteAllMembers = async (cls) => {
     const memberList = cls?.members || cls?.ClassMembers || [];
     if (!cls?.id || memberList.length === 0) return;
@@ -201,7 +248,9 @@ const ClassSetup = () => {
       });
       if (selectedClass?.id === cls.id) {
         setSelectedClass({ ...selectedClass, members: [], ClassMembers: [] });
+        setModalSelectedIds([]);
       }
+      setSelectionByClass((prev) => ({ ...prev, [cls.id]: [] }));
       await loadClasses();
     } catch (err) {
       setMessage({
@@ -213,6 +262,11 @@ const ClassSetup = () => {
     }
   };
 
+  const totalMembersInQuarter = classes.reduce(
+    (sum, cls) => sum + (cls.members?.length || cls.ClassMembers?.length || 0),
+    0
+  );
+
   return (
     <div className="space-y-6">
       {/* Header & Quarter Selector */}
@@ -220,6 +274,11 @@ const ClassSetup = () => {
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Class Setup & Members</h1>
           <p className="text-sm text-gray-500">Manage Sabbath School classes and registered members</p>
+          {classes.length > 0 && (
+            <p className="text-sm font-semibold text-indigo-700 mt-2">
+              {totalMembersInQuarter} member{totalMembersInQuarter !== 1 ? 's' : ''} across {classes.length} class{classes.length !== 1 ? 'es' : ''} — one name per class
+            </p>
+          )}
         </div>
 
         <div className="flex items-center space-x-3">
@@ -285,6 +344,7 @@ const ClassSetup = () => {
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {classes.map((cls) => {
             const memberList = cls.members || cls.ClassMembers || [];
+            const selectedIds = getClassSelection(cls.id);
             return (
               <div key={cls.id} className="bg-white rounded-lg shadow hover:shadow-md transition flex flex-col justify-between border border-gray-100">
                 <div className="p-5">
@@ -313,11 +373,20 @@ const ClassSetup = () => {
                   ) : (
                     <ul className="divide-y divide-gray-100 max-h-40 overflow-y-auto pr-1">
                       {memberList.map((m) => (
-                        <li key={m.id} className="py-2 flex items-center justify-between text-sm">
-                          <span className="text-gray-700 font-medium">{m.member_name}</span>
+                        <li key={m.id} className="py-2 flex items-center justify-between text-sm gap-2">
+                          <label className="flex items-center gap-2 min-w-0 flex-1 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={selectedIds.includes(m.id)}
+                              onChange={() => toggleClassMemberSelection(cls.id, m.id)}
+                              className="rounded border-gray-300 text-indigo-600 focus:ring-indigo-500 flex-shrink-0"
+                            />
+                            <span className="text-gray-700 font-medium truncate">{m.member_name}</span>
+                          </label>
                           <button
+                            type="button"
                             onClick={() => handleDeleteMember(m.id)}
-                            className="text-gray-400 hover:text-red-600 transition p-1"
+                            className="text-gray-400 hover:text-red-600 transition p-1 flex-shrink-0"
                             title="Remove member"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
@@ -327,14 +396,26 @@ const ClassSetup = () => {
                     </ul>
                   )}
                   {memberList.length > 0 && (
-                    <button
-                      type="button"
-                      disabled={submitting}
-                      onClick={() => handleDeleteAllMembers(cls)}
-                      className="mt-3 w-full text-xs font-medium text-red-600 hover:text-red-800 py-1.5 disabled:opacity-50"
-                    >
-                      Remove all members from this class
-                    </button>
+                    <div className="mt-3 flex flex-col gap-1.5">
+                      {selectedIds.length > 0 && (
+                        <button
+                          type="button"
+                          disabled={submitting}
+                          onClick={() => handleDeleteSelectedMembers(cls, selectedIds)}
+                          className="w-full text-xs font-medium text-white bg-red-600 hover:bg-red-700 py-1.5 rounded-md disabled:opacity-50"
+                        >
+                          Remove selected ({selectedIds.length})
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={submitting}
+                        onClick={() => handleDeleteAllMembers(cls)}
+                        className="w-full text-xs font-medium text-red-600 hover:text-red-800 py-1.5 disabled:opacity-50"
+                      >
+                        Remove all members from this class
+                      </button>
+                    </div>
                   )}
                 </div>
 
@@ -342,6 +423,7 @@ const ClassSetup = () => {
                   <button
                     onClick={() => {
                       setSelectedClass(cls);
+                      setModalSelectedIds([]);
                       setMemberForm({ member_name: '' });
                       setShowMemberModal(true);
                     }}
@@ -452,25 +534,46 @@ const ClassSetup = () => {
             <div className="border-t pt-3">
               <div className="flex items-center justify-between gap-2 mb-2">
                 <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Registered Class Members</p>
-                {(selectedClass.members || selectedClass.ClassMembers || []).length > 0 && (
-                  <button
-                    type="button"
-                    disabled={submitting}
-                    onClick={() => handleDeleteAllMembers(selectedClass)}
-                    className="text-xs font-medium text-red-600 hover:text-red-800 disabled:opacity-50"
-                  >
-                    Remove all
-                  </button>
-                )}
+                <div className="flex items-center gap-2">
+                  {modalSelectedIds.length > 0 && (
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={() => handleDeleteSelectedMembers(selectedClass, modalSelectedIds)}
+                      className="text-xs font-medium text-white bg-red-600 hover:bg-red-700 px-2 py-1 rounded disabled:opacity-50"
+                    >
+                      Remove selected ({modalSelectedIds.length})
+                    </button>
+                  )}
+                  {(selectedClass.members || selectedClass.ClassMembers || []).length > 0 && (
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={() => handleDeleteAllMembers(selectedClass)}
+                      className="text-xs font-medium text-red-600 hover:text-red-800 disabled:opacity-50"
+                    >
+                      Remove all
+                    </button>
+                  )}
+                </div>
               </div>
               <div className="max-h-48 overflow-y-auto divide-y divide-gray-100 pr-1">
                 {(selectedClass.members || selectedClass.ClassMembers || []).length === 0 ? (
                   <p className="text-xs text-gray-400 py-2 text-center">No members added yet.</p>
                 ) : (
                   (selectedClass.members || selectedClass.ClassMembers || []).map((m) => (
-                    <div key={m.id} className="py-2 flex items-center justify-between text-sm">
-                      <span className="text-gray-800 font-medium">{m.member_name}</span>
+                    <div key={m.id} className="py-2 flex items-center justify-between text-sm gap-2">
+                      <label className="flex items-center gap-2 min-w-0 flex-1 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={modalSelectedIds.includes(m.id)}
+                          onChange={() => toggleModalMemberSelection(m.id)}
+                          className="rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
+                        />
+                        <span className="text-gray-800 font-medium truncate">{m.member_name}</span>
+                      </label>
                       <button
+                        type="button"
                         onClick={() => handleDeleteMember(m.id)}
                         className="text-red-500 hover:text-red-700 text-xs flex items-center space-x-1 p-1"
                       >

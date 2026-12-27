@@ -6,6 +6,9 @@ const checkRole = require('../middleware/roleCheck');
 
 router.use(authenticate);
 
+// Member totals per class for a quarter
+router.get('/quarter/:quarter_id/summary', classMemberController.getQuarterSummary);
+
 // Get members by class (quarter comes from the class, not class_members)
 router.get('/class/:class_id', classMemberController.getByClass);
 

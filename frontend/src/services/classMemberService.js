@@ -1,6 +1,11 @@
 import api from './api';
 
 const classMemberService = {
+  getQuarterSummary: async (quarterId) => {
+    const response = await api.get(`/class-members/quarter/${quarterId}/summary`);
+    return response?.data ?? response;
+  },
+
   getByClass: async (classId, quarterId = '') => {
     const response = await api.get(`/class-members/class/${classId}`);
     return response?.data ?? response;
@@ -33,6 +38,19 @@ const classMemberService = {
   deleteAllByClass: async (classId) => {
     const response = await api.delete(`/class-members/class/${classId}/all`);
     return response?.data ?? response;
+  },
+
+  deleteMany: async (memberIds) => {
+    const ids = (memberIds || []).filter((id) => id && !String(id).startsWith('temp-'));
+    if (!ids.length) return { removedCount: 0 };
+
+    const results = await Promise.allSettled(ids.map((id) => api.delete(`/class-members/${id}`)));
+    const failed = results.filter((r) => r.status === 'rejected');
+    if (failed.length) {
+      const err = failed[0].reason;
+      throw err;
+    }
+    return { removedCount: ids.length };
   },
 };
 

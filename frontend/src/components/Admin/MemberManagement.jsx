@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import api from '../../services/api';
 import classMemberService from '../../services/classMemberService';
+import { dedupeMembersByName, normalizeMemberName } from '../../utils/memberUtils';
 import { Plus, Edit2, Trash2, X, Users, Search, CheckCircle, AlertCircle, UserPlus } from 'lucide-react';
 
 const MemberManagement = () => {
@@ -18,6 +19,8 @@ const MemberManagement = () => {
   const [saving, setSaving] = useState(false);
 
   const [toast, setToast] = useState(null);
+  const [memberSummary, setMemberSummary] = useState(null);
+  const [selectedMemberIds, setSelectedMemberIds] = useState([]);
 
   const showToast = (type, text) => {
     setToast({ type, text });
@@ -46,13 +49,26 @@ const MemberManagement = () => {
     }
   }, [selectedClass]);
 
+  const loadMemberSummary = useCallback(async (quarterId) => {
+    if (!quarterId) {
+      setMemberSummary(null);
+      return;
+    }
+    try {
+      const response = await classMemberService.getQuarterSummary(quarterId);
+      setMemberSummary(response?.data ?? null);
+    } catch {
+      setMemberSummary(null);
+    }
+  }, []);
+
   const loadMembers = useCallback(async (classId) => {
     if (!classId) return;
     try {
       setLoadingMembers(true);
       const response = await classMemberService.getByClass(classId);
       const raw = Array.isArray(response) ? response : response?.data || [];
-      setMembers(raw.filter(m => m.is_active !== false));
+      setMembers(dedupeMembersByName(raw));
     } catch (err) {
       showToast('error', 'Failed to load members');
       setMembers([]);
@@ -61,8 +77,20 @@ const MemberManagement = () => {
     }
   }, []);
 
-  useEffect(() => { loadClasses(); }, []);
-  useEffect(() => { if (selectedClass) loadMembers(selectedClass); }, [selectedClass]);
+  useEffect(() => {
+    loadClasses();
+    const quarterId = localStorage.getItem('selectedQuarterId') || '';
+    loadMemberSummary(quarterId);
+  }, []);
+  useEffect(() => {
+    if (selectedClass) loadMembers(selectedClass);
+    setSelectedMemberIds([]);
+  }, [selectedClass]);
+
+  const refreshMemberSummary = () => {
+    const quarterId = localStorage.getItem('selectedQuarterId') || '';
+    loadMemberSummary(quarterId);
+  };
 
   const openAddModal = () => {
     setEditingMember(null);
@@ -95,14 +123,14 @@ const MemberManagement = () => {
     }
     if (saving) return;
 
-    const name = memberName.trim().replace(/\s+/g, ' ');
+    const name = normalizeMemberName(memberName);
     const targetClassId = modalClass;
     const isEdit = !!editingMember;
     const editingId = editingMember?.id;
 
     if (!isEdit && String(targetClassId) === String(selectedClass)) {
       const alreadyExists = members.some(
-        (member) => String(member.member_name || '').trim().replace(/\s+/g, ' ').toLowerCase() === name.toLowerCase()
+        (member) => normalizeMemberName(member.member_name).toLowerCase() === name.toLowerCase()
       );
       if (alreadyExists) {
         showToast('error', `"${name}" is already in this class`);
@@ -147,6 +175,7 @@ const MemberManagement = () => {
         }
         showToast('success', '✅ Member added successfully!');
       }
+      refreshMemberSummary();
     } catch (err) {
       if (isEdit) {
         loadMembers(selectedClass);
@@ -167,9 +196,58 @@ const MemberManagement = () => {
     try {
       await classMemberService.delete(member.id);
       showToast('success', '✅ Member removed successfully!');
+      refreshMemberSummary();
     } catch (err) {
       setMembers(previous);
       const msg = err.response?.data?.message || err.message || 'Failed to remove member';
+      showToast('error', `❌ ${msg}`);
+    }
+  };
+
+  const toggleMemberSelection = (memberId) => {
+    setSelectedMemberIds((prev) => (
+      prev.includes(memberId)
+        ? prev.filter((id) => id !== memberId)
+        : [...prev, memberId]
+    ));
+  };
+
+  const filtered = members.filter(m =>
+    m.member_name?.toLowerCase().includes(search.toLowerCase())
+  );
+
+  const allFilteredSelected = filtered.length > 0
+    && filtered.every((member) => selectedMemberIds.includes(member.id));
+
+  const toggleSelectAllFiltered = () => {
+    if (allFilteredSelected) {
+      const filteredIds = new Set(filtered.map((m) => m.id));
+      setSelectedMemberIds((prev) => prev.filter((id) => !filteredIds.has(id)));
+      return;
+    }
+    const merged = new Set([...selectedMemberIds, ...filtered.map((m) => m.id)]);
+    setSelectedMemberIds([...merged]);
+  };
+
+  const handleDeleteSelectedMembers = async () => {
+    if (!selectedMemberIds.length) return;
+    if (!window.confirm(`Remove ${selectedMemberIds.length} selected member(s) from ${selectedClassName}? Payment history will be kept.`)) {
+      return;
+    }
+
+    const previous = members;
+    const removeCount = selectedMemberIds.length;
+    const idsToRemove = new Set(selectedMemberIds);
+    setMembers((prev) => prev.filter((m) => !idsToRemove.has(m.id)));
+
+    try {
+      await classMemberService.deleteMany(selectedMemberIds);
+      setSelectedMemberIds([]);
+      showToast('success', `✅ Removed ${removeCount} member(s).`);
+      refreshMemberSummary();
+    } catch (err) {
+      setMembers(previous);
+      const msg = err.response?.data?.message || err.message || 'Failed to remove selected members';
       showToast('error', `❌ ${msg}`);
     }
   };
@@ -184,6 +262,8 @@ const MemberManagement = () => {
       const result = await classMemberService.deleteAllByClass(selectedClass);
       const msg = result?.message || `Removed ${result?.removedCount ?? previous.length} member(s).`;
       showToast('success', `✅ ${msg}`);
+      setSelectedMemberIds([]);
+      refreshMemberSummary();
     } catch (err) {
       setMembers(previous);
       const msg = err.response?.data?.message || err.message || 'Failed to remove all members';
@@ -191,9 +271,8 @@ const MemberManagement = () => {
     }
   };
 
-  const filtered = members.filter(m =>
-    m.member_name?.toLowerCase().includes(search.toLowerCase())
-  );
+  const countForClass = (classId) =>
+    memberSummary?.classes?.find((row) => String(row.class_id) === String(classId))?.member_count;
 
   const selectedClassName = classes.find(c => String(c.id) === String(selectedClass))?.class_name || '';
 
@@ -223,6 +302,39 @@ const MemberManagement = () => {
         </button>
       </div>
 
+      {memberSummary && (
+        <div className="bg-indigo-50 border border-indigo-100 rounded-2xl p-5 space-y-4">
+          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+            <span className="text-3xl font-extrabold text-indigo-900">{memberSummary.totalMembers ?? 0}</span>
+            <span className="text-sm font-medium text-indigo-800">
+              members in total across {memberSummary.classCount ?? 0} class{(memberSummary.classCount ?? 0) !== 1 ? 'es' : ''}
+            </span>
+          </div>
+          {(memberSummary.classes || []).length > 0 && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {memberSummary.classes.map((row) => (
+                <button
+                  key={row.class_id}
+                  type="button"
+                  onClick={() => setSelectedClass(String(row.class_id))}
+                  className={`flex justify-between items-center text-sm rounded-lg px-3 py-2 border text-left transition ${
+                    String(selectedClass) === String(row.class_id)
+                      ? 'bg-white border-indigo-400 ring-1 ring-indigo-200'
+                      : 'bg-white/80 border-indigo-100 hover:border-indigo-300'
+                  }`}
+                >
+                  <span className="font-medium text-slate-800 truncate pr-2">{row.class_name}</span>
+                  <span className="text-slate-600 font-semibold tabular-nums">{row.member_count}</span>
+                </button>
+              ))}
+            </div>
+          )}
+          <p className="text-xs text-indigo-700">
+            Each name is counted once per class. Duplicate names in the same class are blocked on add and cleaned up when lists load.
+          </p>
+        </div>
+      )}
+
       {/* Class selector + search */}
       <div className="flex flex-col sm:flex-row gap-3">
         <div className="flex-1">
@@ -235,9 +347,15 @@ const MemberManagement = () => {
               onChange={e => setSelectedClass(e.target.value)}
               className="w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-slate-800 font-medium focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition"
             >
-              {classes.map(c => (
-                <option key={c.id} value={c.id}>{c.class_name || c.name}</option>
-              ))}
+              {classes.map(c => {
+                const count = countForClass(c.id);
+                const label = count != null
+                  ? `${c.class_name || c.name} (${count})`
+                  : (c.class_name || c.name);
+                return (
+                  <option key={c.id} value={c.id}>{label}</option>
+                );
+              })}
             </select>
           )}
         </div>
@@ -265,16 +383,40 @@ const MemberManagement = () => {
             <span className="text-xs text-slate-400 font-medium">({filtered.length} member{filtered.length !== 1 ? 's' : ''})</span>
           </div>
           {members.length > 0 && !loadingMembers && (
-            <button
-              type="button"
-              onClick={handleDeleteAllMembers}
-              className="text-xs font-semibold text-rose-600 hover:text-rose-800 hover:bg-rose-50 px-3 py-1.5 rounded-lg flex items-center space-x-1 transition"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              <span>Remove all</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              {selectedMemberIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleDeleteSelectedMembers}
+                  className="text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 px-3 py-1.5 rounded-lg flex items-center space-x-1 transition"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>Remove selected ({selectedMemberIds.length})</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleDeleteAllMembers}
+                className="text-xs font-semibold text-rose-600 hover:text-rose-800 hover:bg-rose-50 px-3 py-1.5 rounded-lg flex items-center space-x-1 transition"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>Remove all</span>
+              </button>
+            </div>
           )}
         </div>
+
+        {filtered.length > 0 && !loadingMembers && (
+          <div className="px-6 py-2 border-b border-slate-100 bg-white flex items-center gap-3 text-xs text-slate-500">
+            <input
+              type="checkbox"
+              checked={allFilteredSelected}
+              onChange={toggleSelectAllFiltered}
+              className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+            />
+            <span>Select all shown ({filtered.length})</span>
+          </div>
+        )}
 
         {loadingMembers ? (
           <div className="p-8 text-center text-slate-400 text-sm">Loading members...</div>
@@ -288,10 +430,22 @@ const MemberManagement = () => {
         ) : (
           <ul className="divide-y divide-slate-100">
             {filtered.map((member, idx) => (
-              <li key={member.id} className="flex items-center justify-between px-6 py-3.5 hover:bg-slate-50 group transition">
-                <div className="flex items-center space-x-3">
-                  <span className="text-xs font-bold text-slate-300 w-6 text-right">{idx + 1}</span>
-                  <span className="font-semibold text-slate-800 text-sm">{member.member_name}</span>
+              <li
+                key={member.id}
+                className={`flex items-center justify-between px-6 py-3.5 hover:bg-slate-50 group transition ${
+                  selectedMemberIds.includes(member.id) ? 'bg-rose-50/50' : ''
+                }`}
+              >
+                <div className="flex items-center space-x-3 min-w-0">
+                  <input
+                    type="checkbox"
+                    checked={selectedMemberIds.includes(member.id)}
+                    onChange={() => toggleMemberSelection(member.id)}
+                    className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 flex-shrink-0"
+                    aria-label={`Select ${member.member_name}`}
+                  />
+                  <span className="text-xs font-bold text-slate-300 w-6 text-right flex-shrink-0">{idx + 1}</span>
+                  <span className="font-semibold text-slate-800 text-sm truncate">{member.member_name}</span>
                 </div>
                 <div className="flex space-x-1 opacity-0 group-hover:opacity-100 transition-opacity">
                   <button
