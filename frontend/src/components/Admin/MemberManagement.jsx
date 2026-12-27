@@ -174,6 +174,23 @@ const MemberManagement = () => {
     }
   };
 
+  const handleDeleteAllMembers = async () => {
+    if (!selectedClass || members.length === 0) return;
+    if (!window.confirm(`Remove all ${members.length} member(s) from ${selectedClassName}? Payment history will be kept.`)) return;
+
+    const previous = members;
+    setMembers([]);
+    try {
+      const result = await classMemberService.deleteAllByClass(selectedClass);
+      const msg = result?.message || `Removed ${result?.removedCount ?? previous.length} member(s).`;
+      showToast('success', `✅ ${msg}`);
+    } catch (err) {
+      setMembers(previous);
+      const msg = err.response?.data?.message || err.message || 'Failed to remove all members';
+      showToast('error', `❌ ${msg}`);
+    }
+  };
+
   const filtered = members.filter(m =>
     m.member_name?.toLowerCase().includes(search.toLowerCase())
   );
@@ -241,12 +258,22 @@ const MemberManagement = () => {
 
       {/* Members list */}
       <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
-        <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
+        <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50 gap-3">
           <div className="flex items-center space-x-2">
             <Users className="h-5 w-5 text-indigo-500" />
             <span className="font-bold text-slate-800">{selectedClassName}</span>
             <span className="text-xs text-slate-400 font-medium">({filtered.length} member{filtered.length !== 1 ? 's' : ''})</span>
           </div>
+          {members.length > 0 && !loadingMembers && (
+            <button
+              type="button"
+              onClick={handleDeleteAllMembers}
+              className="text-xs font-semibold text-rose-600 hover:text-rose-800 hover:bg-rose-50 px-3 py-1.5 rounded-lg flex items-center space-x-1 transition"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>Remove all</span>
+            </button>
+          )}
         </div>
 
         {loadingMembers ? (

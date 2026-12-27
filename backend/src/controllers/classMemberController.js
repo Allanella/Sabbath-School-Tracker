@@ -298,6 +298,74 @@ const classMemberController = {
     }
   },
 
+  // Remove all active members from a class (soft delete)
+  deleteAllByClass: async (req, res, next) => {
+    try {
+      const { class_id } = req.params;
+
+      const { data: classRow, error: classError } = await supabase
+        .from('classes')
+        .select('id, class_name')
+        .eq('id', class_id)
+        .single();
+
+      if (classError || !classRow) {
+        return res.status(404).json({
+          success: false,
+          message: 'Class not found',
+        });
+      }
+
+      const { data: activeMembers, error: membersError } = await supabase
+        .from('class_members')
+        .select('id')
+        .eq('class_id', class_id)
+        .or('is_active.eq.true,is_active.is.null');
+
+      if (membersError) throw membersError;
+
+      if (!activeMembers || activeMembers.length === 0) {
+        return res.json({
+          success: true,
+          message: 'No active members in this class',
+          removedCount: 0,
+          hadPayments: false,
+        });
+      }
+
+      const memberIds = activeMembers.map((member) => member.id);
+
+      const { data: paymentRows } = await supabase
+        .from('member_payment_history')
+        .select('member_id')
+        .in('member_id', memberIds);
+
+      const membersWithPayments = new Set((paymentRows || []).map((row) => row.member_id));
+
+      const { error: updateError } = await supabase
+        .from('class_members')
+        .update({ is_active: false })
+        .eq('class_id', class_id)
+        .or('is_active.eq.true,is_active.is.null');
+
+      if (updateError) throw updateError;
+
+      const removedCount = activeMembers.length;
+
+      res.json({
+        success: true,
+        message: membersWithPayments.size > 0
+          ? `Removed ${removedCount} member(s) from ${classRow.class_name}. Payment history preserved.`
+          : `Removed ${removedCount} member(s) from ${classRow.class_name}`,
+        removedCount,
+        hadPayments: membersWithPayments.size > 0,
+      });
+    } catch (error) {
+      console.error('Unhandled error in deleteAllByClass:', error);
+      next(error);
+    }
+  },
+
   // Delete member (soft delete - sets is_active to false, preserves payment history)
   delete: async (req, res, next) => {
     try {

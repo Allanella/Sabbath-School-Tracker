@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Plus, Trash2, Users, BookOpen, AlertCircle, CheckCircle2, Loader2 } from 'lucide-react';
 import api from '../../services/api'; // Adjust path based on your project structure
 import classService from '../../services/classService';
+import classMemberService from '../../services/classMemberService';
 import quarterService from '../../services/quarterService';
 
 const ClassSetup = () => {
@@ -182,6 +183,36 @@ const ClassSetup = () => {
     }
   };
 
+  const handleDeleteAllMembers = async (cls) => {
+    const memberList = cls?.members || cls?.ClassMembers || [];
+    if (!cls?.id || memberList.length === 0) return;
+
+    if (!window.confirm(`Remove all ${memberList.length} member(s) from ${cls.class_name}? Payment history will be kept.`)) {
+      return;
+    }
+
+    try {
+      setSubmitting(true);
+      setMessage({ type: '', text: '' });
+      const result = await classMemberService.deleteAllByClass(cls.id);
+      setMessage({
+        type: 'success',
+        text: result?.message || 'All members removed from class.',
+      });
+      if (selectedClass?.id === cls.id) {
+        setSelectedClass({ ...selectedClass, members: [], ClassMembers: [] });
+      }
+      await loadClasses();
+    } catch (err) {
+      setMessage({
+        type: 'error',
+        text: err.response?.data?.message || 'Failed to remove all members.',
+      });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Header & Quarter Selector */}
@@ -294,6 +325,16 @@ const ClassSetup = () => {
                         </li>
                       ))}
                     </ul>
+                  )}
+                  {memberList.length > 0 && (
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={() => handleDeleteAllMembers(cls)}
+                      className="mt-3 w-full text-xs font-medium text-red-600 hover:text-red-800 py-1.5 disabled:opacity-50"
+                    >
+                      Remove all members from this class
+                    </button>
                   )}
                 </div>
 
@@ -409,7 +450,19 @@ const ClassSetup = () => {
 
             {/* List of currently registered members inside modal */}
             <div className="border-t pt-3">
-              <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">Registered Class Members</p>
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Registered Class Members</p>
+                {(selectedClass.members || selectedClass.ClassMembers || []).length > 0 && (
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => handleDeleteAllMembers(selectedClass)}
+                    className="text-xs font-medium text-red-600 hover:text-red-800 disabled:opacity-50"
+                  >
+                    Remove all
+                  </button>
+                )}
+              </div>
               <div className="max-h-48 overflow-y-auto divide-y divide-gray-100 pr-1">
                 {(selectedClass.members || selectedClass.ClassMembers || []).length === 0 ? (
                   <p className="text-xs text-gray-400 py-2 text-center">No members added yet.</p>

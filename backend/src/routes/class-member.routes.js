@@ -9,6 +9,9 @@ router.use(authenticate);
 // Get members by class (quarter comes from the class, not class_members)
 router.get('/class/:class_id', classMemberController.getByClass);
 
+// Remove all active members from a class
+router.delete('/class/:class_id/all', checkRole('admin', 'ss_secretary'), classMemberController.deleteAllByClass);
+
 // Add a member to a class
 router.post('/', checkRole('admin', 'ss_secretary'), classMemberController.create);
 

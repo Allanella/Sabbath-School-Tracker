@@ -247,6 +247,30 @@ const ClassManagement = () => {
     }
   };
 
+  const handleDeleteAllMembers = async () => {
+    if (!selectedClassForMembers || classMembers.length === 0) return;
+
+    const className = classes.find((cls) => String(cls.id) === String(selectedClassForMembers))?.class_name || 'this class';
+    if (!window.confirm(`Remove all ${classMembers.length} member(s) from ${className}? Payment history will be kept.`)) return;
+
+    setLoading(true);
+    setError('');
+    setSuccess('');
+
+    try {
+      const result = await classMemberService.deleteAllByClass(selectedClassForMembers);
+      const msg = result?.message || `Removed ${result?.removedCount ?? classMembers.length} member(s).`;
+      showSuccessMessage(`✓ ${msg}`);
+      await loadClassMembers(selectedClassForMembers);
+    } catch (err) {
+      console.error('Error removing all members:', err);
+      const errorMessage = err.response?.data?.message || err.response?.data?.error || 'Failed to remove all members.';
+      setError(errorMessage);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handleClassSelectForMembers = (classId) => {
     setSelectedClassForMembers(classId);
     setError('');
@@ -505,9 +529,22 @@ const ClassManagement = () => {
               </div>
 
               <div className="mt-6">
-                <h3 className="text-sm font-semibold text-gray-700 mb-3">
-                  Class Members ({classMembers.length})
-                </h3>
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                  <h3 className="text-sm font-semibold text-gray-700">
+                    Class Members ({classMembers.length})
+                  </h3>
+                  {classMembers.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleDeleteAllMembers}
+                      disabled={loading}
+                      className="text-sm text-red-600 hover:text-red-800 font-medium flex items-center space-x-1 disabled:opacity-50"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                      <span>Remove all members</span>
+                    </button>
+                  )}
+                </div>
 
                 {loading && !classMembers.length ? (
                   <div className="text-center py-4">

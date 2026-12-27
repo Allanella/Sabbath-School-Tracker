@@ -29,6 +29,11 @@ const classMemberService = {
     const response = await api.delete(`/class-members/${id}`);
     return response?.data ?? response;
   },
+
+  deleteAllByClass: async (classId) => {
+    const response = await api.delete(`/class-members/class/${classId}/all`);
+    return response?.data ?? response;
+  },
 };
 
 export default classMemberService;
