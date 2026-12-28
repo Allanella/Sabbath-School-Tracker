@@ -354,7 +354,6 @@ const WeeklyDataEntry = () => {
     const editingId = editingMember?.id;
     const tempId = `temp-${Date.now()}`;
 
-    const currentQuarterId = quarterId || localStorage.getItem('selectedQuarterId');
     if (!isEdit && currentQuarterId) {
       try {
         const checkResponse = await classMemberService.checkNameInQuarter(
